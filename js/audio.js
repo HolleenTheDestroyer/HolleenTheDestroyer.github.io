@@ -55,7 +55,7 @@ export function musTick(dt) {
       musVol[k] = 0;
     }
     const a = musEl[k],
-      tgt = (k === want ? 1 : 0) * P.musicVol,
+      tgt = (k === want && !sound.muted ? 1 : 0) * P.musicVol,
       cur = musVol[k],
       step = dt * (k === want ? 0.8 : 1.4); // fade in about 1.2 s, out faster
     musVol[k] = cur < tgt ? Math.min(tgt, cur + step * 0.5) : Math.max(tgt, cur - step * 0.5);
@@ -117,7 +117,7 @@ export function noise(dur, vol, f0, f1, delay) {
 }
 export const PENTA = [0, 2, 4, 7, 9, 12];
 export function play(k, vol, rate) {
-  if (!sound.ac || P.volume <= 0) return;
+  if (!sound.ac || P.volume <= 0 || sound.muted) return;
   vol = vol === undefined ? 1 : vol;
   rate = rate || 1;
   master.gain.value = P.volume;

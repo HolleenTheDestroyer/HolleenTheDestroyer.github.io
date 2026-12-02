@@ -94,3 +94,26 @@ body.showpanel #panel {
   padding: 8px;
   border-radius: 6px;
 }
+#mute {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 2;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #8c84b8;
+  background: rgba(15, 13, 25, 0.6);
+  border: 1px solid #3a3558;
+  border-radius: 8px;
+  cursor: pointer;
+}
+#mute:hover {
+  color: #fff;
+}
+#mute[aria-pressed="true"] {
+  color: #ff8a8a;
+}

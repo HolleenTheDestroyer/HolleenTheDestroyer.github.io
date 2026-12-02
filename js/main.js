@@ -5,6 +5,7 @@ import { endBattle, fire, nextRound, restart, startBattle, toTitle } from "./bat
 import { glFrame, initCrt } from "./crt.js";
 import { initDevHooks } from "./devhooks.js";
 import { initInput } from "./input.js";
+import { initMute } from "./mute.js";
 import { allStill, step } from "./physics.js";
 import { draw } from "./render.js";
 import { P, applySavedDefaults } from "./save.js";
@@ -109,6 +110,7 @@ initFeelPanel();
 initView();
 initPanelButtons();
 initInput();
+initMute();
 
 fit();
 restart();
