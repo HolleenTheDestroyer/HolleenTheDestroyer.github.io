@@ -121,6 +121,9 @@ export function drawTitle() {
     cx.globalAlpha = 0.6 + 0.4 * Math.sin(performance.now() / 300);
     cx.fillText("Click to play", W / 2, H * 0.64);
     cx.globalAlpha = 1;
+    cx.fillStyle = "#8c84b8";
+    cx.font = "500 13px ui-monospace,Menlo,Consolas,monospace";
+    cx.fillText("Music: Ansimuz", W / 2, H - 22);
     cx.textAlign = "left";
   }
 }

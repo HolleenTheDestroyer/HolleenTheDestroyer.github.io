@@ -1,5 +1,4 @@
-// audio.js: All sounds, made on the fly with Web Audio (no sound files), and the (unused) music
-// fader.
+// audio.js: All sounds, made on the fly with Web Audio (no sound files), and the music fader.
 import { P } from "./save.js";
 import { run } from "./state/run.js";
 import { sound } from "./state/sound.js";
@@ -29,18 +28,20 @@ const SFX = {
   shieldBreak: "Object_Break",
 };
 const buf = {};
-const MUS = {},
+// Music: Ansimuz "Action Music Pack 1" (free for personal and commercial use, credit appreciated)
+const MUS = {
+    menu: "music/nesquence.ogg",
+    battle: "music/battle_encounter.ogg",
+  },
   musEl = {};
 let musNow = "",
   musVol = {};
 function musWant() {
-  return run.phase === "title"
-    ? "title"
-    : run.phase === "aim" || run.phase === "fight"
-      ? "battle"
-      : run.phase === "result"
-        ? ""
-        : "shop";
+  return run.phase === "aim" || run.phase === "fight"
+    ? "battle"
+    : run.phase === "result"
+      ? ""
+      : "menu";
 }
 export function musTick(dt) {
   if (!musOn) return;

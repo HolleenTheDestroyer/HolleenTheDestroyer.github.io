@@ -69,6 +69,10 @@ export function applySavedDefaults() {
     P.musicVol = 0;
     P._v10 = 1;
   }
+  if (P._v12 !== 1) {
+    P.musicVol = 0.3;
+    P._v12 = 1;
+  }
   if (P._v11 !== 1) {
     P.enemyGrow = 1.1;
     P.enemyAccel = 0.06;

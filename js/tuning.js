@@ -13,7 +13,7 @@ export const S = [
   ["aimDelay", "Battle: wait before releasing (s)", 0, 4, 0.1, 1.2],
   ["releaseGap", "Battle: gap between releases (s)", 0.05, 1, 0.05, 0.25],
   ["releaseSpeed", "Battle: release speed", 300, 2200, 50, 1100],
-  ["musicVol", "Music volume (0 = off)", 0, 1, 0.05, 0],
+  ["musicVol", "Music volume (0 = off)", 0, 1, 0.05, 0.3],
   ["shake", "Screen shake and hit freeze", 0, 1, 0.05, 0.6],
   ["maxPull", "Longest pull (px)", 40, 400, 10, 180],
   ["friction", "Friction (slow-down)", 0, 3, 0.05, 0.5],
