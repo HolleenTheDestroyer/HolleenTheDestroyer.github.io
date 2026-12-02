@@ -1,0 +1,747 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sling test neon</title>
+<style>
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;height:100dvh;background:#15131f;color:#eee;font:15px/1.4 system-ui,sans-serif;overflow:hidden}
+#wrap{display:flex;height:100%}
+#stage{flex:1;position:relative;min-width:0;min-height:0}
+#resetTop{position:absolute;right:14px;bottom:14px;z-index:2;font-size:16px;padding:10px 18px;background:#3a3358}
+canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
+#gl{pointer-events:none;z-index:1}
+#panel{display:none;width:270px;padding:14px;background:#1f1c2e;border-left:1px solid #333;overflow-y:auto}
+h2{font-size:16px;margin:14px 0 8px}
+h2:first-child{margin-top:0}
+label{display:block;margin:10px 0 2px;font-size:13px;color:#bbb}
+label b{color:#fff;float:right;font-weight:600}
+input[type=range]{width:100%}
+button{margin:8px 6px 0 0;padding:8px 12px;border-radius:6px;border:1px solid #555;background:#2c2840;color:#eee;font:inherit;cursor:pointer}
+button:hover{border-color:#aaa}
+body.showpanel #panel{display:block}
+@media (max-width:700px){#panel{display:none!important}#resetTop{font-size:14px;padding:8px 14px}}   /* phone: no slider panel */
+#nums{margin-top:10px;font-size:12px;white-space:pre-wrap;color:#9fd;background:#12101a;padding:8px;border-radius:6px}
+</style></head><body>
+<div id="wrap">
+ <div id="stage"><canvas id="c"></canvas><canvas id="gl"></canvas><button id="resetTop">Reset</button></div>
+ <div id="panel">
+  <button id="restart">Reset</button><button id="addgold">+ gold</button>
+  <h2>Feel</h2>
+  <div id="sliders"></div>
+  <button id="defaults">Default numbers</button>
+  <div id="nums"></div>
+ </div>
+</div>
+<script>
+if(location.hash.startsWith("#autotest"))window.requestAnimationFrame=f=>setTimeout(()=>f(performance.now()),16);   // test runs only
+{
+const S=[ // key, label, min, max, step, default
+ ["power","Sling power",1,20,0.5,8],
+ ["battleSpeed","Battle speed (1 = normal)",0.25,2,0.05,0.5],
+ ["deleteCost","Delete a shop puck costs (gold)",0,6,1,2],
+ ["stormStart","Storm starts after (s, 0 = off)",0,90,5,25],
+ ["teamCap","Team cap (pucks)",3,30,1,7],
+ ["rerollCost","Reroll the shop costs (gold)",0,5,1,1],
+ ["finalRound","Final round (the boss)",3,20,1,12],
+ ["aimDelay","Battle: wait before releasing (s)",0,4,0.1,1.2],
+ ["releaseGap","Battle: gap between releases (s)",0.05,1,0.05,0.25],
+ ["releaseSpeed","Battle: release speed",300,2200,50,1100],
+ ["musicVol","Music volume (0 = off)",0,1,0.05,0],
+ ["shake","Screen shake and hit freeze",0,1,0.05,0.6],
+ ["maxPull","Longest pull (px)",40,400,10,180],
+ ["friction","Friction (slow-down)",0,3,0.05,0.5],
+ ["wallBounce","Wall bounce",0,1,0.05,0.75],
+ ["puckBounce","Puck-to-puck bounce",0,1,0.05,0.85],
+ ["size","Puck size",14,70,1,34],
+ ["strikerSize","Your puck size",14,70,1,30],
+ ["count","Number of pucks",2,14,1,7],
+ ["price","Price per puck",1,6,1,3],
+ ["startGold","Starting gold",3,40,1,15],
+ ["shotCost","Gold per shot",0,5,1,1],
+ ["turnGold","Gold per round (and + gold)",1,20,1,8],
+ ["pullTogether","Battle: pull together strength",0,3000,50,700],
+ ["pullSpeed","Battle: pull starts when slower than (px/s)",0,800,10,250],
+ ["enemyGrow","Enemy size added per round",0,4,0.1,1.6],
+ ["enemyAccel","Enemy growth speed-up per round",0,0.5,0.01,0.12],
+ ["hpMult","Battle: health per size",1,6,1,3],
+ ["magnetHp","Magnet: extra health per size",0,4,1,1],
+ ["arrowPull","Magnet: pull on arrows",0,6000,100,2500],
+ ["archerEvery","Archer: seconds between arrows",0.3,3,0.1,1],
+ ["unitChance","Chance a shop puck is a special unit",0,1,0.05,0.4],
+ ["teamInShop","Team on the table in shop (0 = off, upgrade idea)",0,1,1,0],
+ ["strikerReset","Your puck pops home when slower than (px/s)",4,150,1,25],
+ ["preview","Path preview length (s)",0,3,0.1,1.2],
+ ["volume","Sound volume",0,1,0.05,0.7],
+];
+let P={};
+try{P=JSON.parse(localStorage.getItem("slingP")||"{}")}catch(e){}
+S.forEach(s=>{if(typeof P[s[0]]!=="number")P[s[0]]=s[5]});
+if(P._v!==2){P.friction=0.5;P._v=2}
+if(P._v7!==1){P.enemyAccel=0.12;P._v7=1}   // 2026-12-01: retuned for the fixed tall board
+if(P._v6!==1){P.enemyGrow=1.6;P.enemyAccel=0.1;P._v6=1}   // 2026-12-01: tuned from 100-run sims (team comes back after battles)
+if(P._v5!==1){P.strikerReset=25;P._v5=1}
+if(P._v4!==1){P.pullSpeed=250;P._v4=1}
+if(P._v3!==1){P.startGold=15;P.turnGold=8;P.shotCost=1;P._v3=1}
+if(P._v9!==1){P.enemyAccel=0.08;P._v9=1}
+if(P._v10!==1){P.musicVol=0;P._v10=1}
+if(P._v11!==1){P.enemyGrow=1.1;P.enemyAccel=0.06;P._v11=1}
+const box=document.getElementById("sliders");
+box.innerHTML=S.map(s=>`<label for="s_${s[0]}">${s[1]} <b id="v_${s[0]}"></b></label><input type="range" id="s_${s[0]}" min="${s[2]}" max="${s[3]}" step="${s[4]}">`).join("");
+function showNums(){S.forEach(s=>{document.getElementById("v_"+s[0]).textContent=P[s[0]]});
+ document.getElementById("nums").textContent=S.map(s=>s[0]+": "+P[s[0]]).join("\n");
+ try{localStorage.setItem("slingP",JSON.stringify(P))}catch(e){}}
+S.forEach(s=>{const el=document.getElementById("s_"+s[0]);el.value=P[s[0]];
+ el.addEventListener("input",()=>{P[s[0]]=+el.value;showNums();
+  if(s[0]==="size")pucks.forEach(p=>{if(!p.striker)p.r=P.size*p.scale});
+  if(s[0]==="strikerSize")striker.r=P.strikerSize*(up.big?1.35:1);
+  if(s[0]==="count")restart()})});
+showNums();
+
+addEventListener("keydown",e=>{const kk=(e.key||"").toLowerCase();if(kk==="b"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/input|textarea/i.test((e.target&&e.target.tagName)||"")){jumpToBoss();return}if(kk==="s"&&!e.ctrlKey&&!e.metaKey&&!e.altKey&&!/input|textarea/i.test((e.target&&e.target.tagName)||""))document.body.classList.toggle("showpanel")});   // the Feel panel is hidden on desktop now; press S to bring it back
+const cv=document.getElementById("c"),cx=cv.getContext("2d");
+let W=420,H=760,dpr=1,VS=1,VX=0,VY=0;
+const LINE_H=110;
+const OUT_T=0.16,IN_T=0.24;   // pop out / pop in times (s)              // your launch zone along the bottom
+function home(){return{x:W/2,y:H-LINE_H/2}}
+function fit(){dpr=window.devicePixelRatio||1;const CW=cv.clientWidth,CH=cv.clientHeight;
+ VS=Math.min(CW/W,CH/H);VX=(CW-W*VS)/2;VY=(CH-H*VS)/2;cv.width=CW*dpr;cv.height=CH*dpr}
+new ResizeObserver(fit).observe(cv);
+
+const NEON={"#3fd0b0":"#2bffcf","#f0b040":"#ffb21e","#e86a8a":"#ff3d8b","#9b7bff":"#a98bff","#7fd4ff":"#4fd1ff","#c9d3df":"#eaf4ff","#7be07b":"#6bff7b","#b0344c":"#ff2a55","#e8743b":"#ff7a2b"};function nc(c){return NEON[c]||c}   // neon colours for drawing; the game still keys units by the old colours
+const COLS=["#3fd0b0","#f0b040","#e86a8a","#9b7bff","#7fd4ff","#c9d3df","#7be07b","#e8743b","#ff4d4d","#4dffb8","#ffe14d","#b44dff","#9aa6b2","#c0003c","#ff8c1a","#4da6ff","#6b4dff","#ffb3e6","#d9d9ff","#ff5e00","#c8a165","#00d0ff"];
+const KIND=["","","","magnet","archer","shield","comeback","splitter","bomb","healer","bouncer","mage","anvil","vampire","spinner","chain","gravity","rally","phase","phoenix","titan","singularity"];   // silver = Shield (survives one hit), green = Comeback (returns once, weaker, elsewhere)     // colour = unit; purple = Magnet (pulls toward enemies from the start), sky = Archer (shoots arrows)
+const TIERS=[[0,1,2],[3,4,7],[5,6,8,9,10],[11,12,13,14],[15,16,17,18],[19,20,21]];const TIER_COL=["#2bffcf","#ffd24a","#ff3d8b","#a98bff","#4fd1ff","#ff7a2b"];
+const TIER_W=[[1,1,1],[1,1,1],[0.5,1,1,1,1],[1,1,1,1],[1,1,1,1],[1,1,1]];
+const ODDS=[[100],[60,40],[30,35,35],[15,25,30,30],[8,15,25,27,25],[5,10,20,25,20,20]];
+function autoLevel(r){return r>=11?6:r>=9?5:r>=7?4:r>=5?3:r>=3?2:1}   // a new tier about every 2 rounds   // the schedule: tier 2 opens in round 3, tier 3 in round 5
+function tiersOpen(r){return Math.max(autoLevel(r===undefined?round:r),shopLevel)}
+const LVL_BASE=[0,0,6,8,10,12,14];
+function climbCost(){return Math.max(2,LVL_BASE[tiersOpen()+1]-(round-1))}   // base price minus 1 per round, never under 2 (my numbers)
+function tierBanner(level){tb={t:0,level};if(ac){[523,659,784,1047].forEach((f,i)=>tone("triangle",f,f,0.35,0.16,i*0.07));noise(0.5,0.12,900,6000,0.1)}
+ for(let i=0;i<26;i++){const an=Math.random()*6.283,sp=160+Math.random()*320;sparks.push({x:W/2,y:H*0.38,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,t:0,col:i%2?"#ffd24a":"#fff"})}}   // its own banner for climbing a tier: rays, a pop-in plate, four pips and a rising chime
+function climb(){if(phase!=="shop")return;if(tiersOpen()>=6){play("no",0.7);return}
+ const c=climbCost();if(gold<c){play("no",0.7);fl(210,150,"need "+c+"g","#ff8a8a");return}
+ gold-=c;shopLevel=tiersOpen()+1;fl(300,70,"-"+c,"#f0c860");tierBanner(shopLevel);play("merge",1)}   // tier 2 opens in round 3, tier 3 in round 5 (my call: about every 2 rounds)
+function tierOf(k){const c=COLS.indexOf(k.col);for(let t=0;t<TIERS.length;t++)if(TIERS[t].indexOf(c)>=0)return t+1;return 1}
+function randCol(){const o=ODDS[tiersOpen()-1];let t=Math.random()*100,ti=0;for(let i=0;i<o.length;i++){t-=o[i];if(t<=0){ti=i;break}ti=i}
+ const cs=TIERS[ti],w=TIER_W[ti];let x=w.reduce((a,b)=>a+b,0)*Math.random();for(let i=0;i<cs.length;i++){x-=w[i];if(x<=0)return COLS[cs[i]]}return COLS[cs[0]]}
+function kindOf(k){return KIND[COLS.indexOf(k.col)]||""}
+const MONO_F="ui-monospace,Menlo,Consolas,monospace";
+function upIcon(id,x,y,s,col){cx.save();cx.strokeStyle=col;cx.fillStyle=col;cx.lineWidth=3;cx.lineCap="round";cx.lineJoin="round";cx.shadowColor=col;cx.shadowBlur=12;cx.beginPath();   // glyph for each upgrade on the neon upgrade screen
+ if(id==="sight"){cx.arc(x,y,s*0.6,0,7);cx.moveTo(x-s,y);cx.lineTo(x-s*0.35,y);cx.moveTo(x+s*0.35,y);cx.lineTo(x+s,y);cx.moveTo(x,y-s);cx.lineTo(x,y-s*0.35);cx.moveTo(x,y+s*0.35);cx.lineTo(x,y+s);cx.stroke()}
+ else if(id==="stay"){cx.arc(x,y-s*0.2,s*0.7,0,7);cx.stroke();cx.beginPath();cx.arc(x,y-s*0.2,s*0.22,0,7);cx.fill();cx.beginPath();cx.moveTo(x,y+s*0.5);cx.lineTo(x,y+s);cx.stroke()}
+ else if(id==="matchmaker"||id==="mergeshop"||id==="table"){cx.arc(x-s*0.4,y,s*0.6,0,7);cx.stroke();cx.beginPath();cx.arc(x+s*0.4,y,s*0.6,0,7);cx.stroke()}
+ else if(id==="big"){cx.arc(x,y,s,0,7);cx.stroke();cx.beginPath();cx.arc(x,y,s*0.45,0,7);cx.stroke()}
+ else if(id==="thrifty"){cx.arc(x,y,s*0.9,0,7);cx.stroke();cx.font="800 "+Math.round(s*1.1)+"px "+MONO_F;cx.textAlign="center";cx.fillText("1",x,y+s*0.4)}
+ else if(id==="reach"){cx.moveTo(x+s*0.2,y-s);cx.lineTo(x-s*0.5,y+s*0.1);cx.lineTo(x+s*0.1,y+s*0.1);cx.lineTo(x-s*0.2,y+s);cx.lineTo(x+s*0.55,y-s*0.15);cx.lineTo(x-s*0.05,y-s*0.15);cx.closePath();cx.stroke()}
+ else if(id.indexOf("hero_")===0){cx.moveTo(x,y-s);cx.quadraticCurveTo(x,y,x+s,y);cx.quadraticCurveTo(x,y,x,y+s);cx.quadraticCurveTo(x,y,x-s,y);cx.quadraticCurveTo(x,y,x,y-s);cx.closePath();cx.stroke()}
+ else{cx.arc(x,y,s*0.8,0,7);cx.stroke()}
+ cx.restore()}
+function icon(kind,x,y,s,col){cx.save();cx.strokeStyle=col;cx.fillStyle=col;cx.lineWidth=Math.max(1.6,s*0.32);cx.lineCap="round";cx.lineJoin="round";cx.beginPath();
+ if(kind==="magnet"){cx.arc(x,y,s,0,Math.PI);cx.moveTo(x-s,y);cx.lineTo(x-s,y-s*0.9);cx.moveTo(x+s,y);cx.lineTo(x+s,y-s*0.9);cx.stroke()}
+ else if(kind==="archer"){cx.moveTo(x-s,y+s);cx.lineTo(x+s,y-s);cx.moveTo(x+s,y-s);cx.lineTo(x+s,y-s*0.1);cx.moveTo(x+s,y-s);cx.lineTo(x+s*0.1,y-s);cx.stroke()}
+ else if(kind==="shield"){cx.moveTo(x-s,y-s);cx.lineTo(x+s,y-s);cx.lineTo(x+s,y);cx.lineTo(x,y+s);cx.lineTo(x-s,y);cx.closePath();cx.stroke()}
+ else if(kind==="comeback"){cx.arc(x,y,s,Math.PI*0.2,Math.PI*1.7);cx.stroke();cx.beginPath();cx.moveTo(x+s*0.2,y-s*1.0);cx.lineTo(x+s*1.1,y-s*0.9);cx.lineTo(x+s*0.7,y-s*0.1);cx.closePath();cx.fill()}
+ else if(kind==="bomb"){cx.arc(x,y+s*0.15,s*0.8,0,7);cx.stroke();cx.beginPath();cx.moveTo(x+s*0.4,y-s*0.55);cx.lineTo(x+s*0.8,y-s*1.05);cx.stroke();cx.beginPath();cx.arc(x+s*0.85,y-s*1.1,s*0.18,0,7);cx.fill()}
+ else if(kind==="healer"){cx.moveTo(x-s,y);cx.lineTo(x+s,y);cx.moveTo(x,y-s);cx.lineTo(x,y+s);cx.stroke()}
+ else if(kind==="bouncer"){cx.moveTo(x-s,y-s*0.7);cx.lineTo(x-s*0.1,y+s*0.8);cx.lineTo(x+s,y-s*0.7);cx.stroke()}
+ else if(kind==="mage"){cx.moveTo(x,y-s);cx.quadraticCurveTo(x,y,x+s,y);cx.quadraticCurveTo(x,y,x,y+s);cx.quadraticCurveTo(x,y,x-s,y);cx.quadraticCurveTo(x,y,x,y-s);cx.closePath();cx.fill()}
+ else if(kind==="anvil"){cx.moveTo(x-s,y-s*0.6);cx.lineTo(x+s,y-s*0.6);cx.lineTo(x+s*0.5,y+s*0.1);cx.lineTo(x+s*0.5,y+s*0.8);cx.lineTo(x-s*0.5,y+s*0.8);cx.lineTo(x-s*0.5,y+s*0.1);cx.closePath();cx.stroke()}
+ else if(kind==="vampire"){cx.moveTo(x-s*0.8,y-s*0.6);cx.lineTo(x-s*0.35,y+s*0.8);cx.lineTo(x+s*0.05,y-s*0.6);cx.moveTo(x+s*0.1,y-s*0.6);cx.lineTo(x+s*0.55,y+s*0.8);cx.lineTo(x+s*0.95,y-s*0.6);cx.stroke()}
+ else if(kind==="spinner"){cx.arc(x,y,s*0.35,0,7);cx.moveTo(x,y-s*0.35);cx.lineTo(x,y-s);cx.moveTo(x+s*0.3,y+s*0.18);cx.lineTo(x+s*0.87,y+s*0.5);cx.moveTo(x-s*0.3,y+s*0.18);cx.lineTo(x-s*0.87,y+s*0.5);cx.stroke()}
+ else if(kind==="chain"){cx.moveTo(x+s*0.3,y-s);cx.lineTo(x-s*0.5,y+s*0.1);cx.lineTo(x+s*0.1,y+s*0.1);cx.lineTo(x-s*0.3,y+s);cx.stroke()}
+ else if(kind==="gravity"){cx.arc(x,y,s*0.25,0,7);cx.fill();cx.beginPath();cx.arc(x,y,s*0.75,0,7);cx.stroke();cx.beginPath();cx.arc(x,y,s*1.15,0.4,5.6);cx.stroke()}
+ else if(kind==="rally"){cx.moveTo(x-s*0.6,y+s);cx.lineTo(x-s*0.6,y-s);cx.lineTo(x+s*0.8,y-s*0.45);cx.lineTo(x-s*0.6,y+s*0.1);cx.stroke()}
+ else if(kind==="phase"){cx.setLineDash([3,3]);cx.arc(x,y,s*0.85,0,7);cx.stroke();cx.setLineDash([])}
+ else if(kind==="phoenix"){cx.moveTo(x,y+s);cx.quadraticCurveTo(x-s*1.1,y,x-s*0.6,y-s);cx.moveTo(x,y+s);cx.quadraticCurveTo(x+s*1.1,y,x+s*0.6,y-s);cx.moveTo(x,y+s);cx.lineTo(x,y-s*0.5);cx.stroke()}
+ else if(kind==="titan"){for(let i=0;i<6;i++){const an=i/6*6.283+0.5236;cx[i?"lineTo":"moveTo"](x+Math.cos(an)*s,y+Math.sin(an)*s)}cx.closePath();cx.stroke()}
+ else if(kind==="singularity"){cx.arc(x,y,s*0.3,0,7);cx.fill();cx.beginPath();cx.ellipse(x,y,s*1.1,s*0.45,0.6,0,7);cx.stroke()}
+ else if(kind==="splitter"){cx.moveTo(x,y+s);cx.lineTo(x,y);cx.moveTo(x,y);cx.lineTo(x-s,y-s);cx.moveTo(x,y);cx.lineTo(x+s,y-s);cx.moveTo(x-s,y-s*0.2);cx.lineTo(x-s,y-s);cx.lineTo(x-s*0.2,y-s);cx.moveTo(x+s,y-s*0.2);cx.lineTo(x+s,y-s);cx.lineTo(x+s*0.2,y-s);cx.stroke()}
+ else{cx.fillText(kind.slice(0,1).toUpperCase(),x,y+s*0.4)}
+ cx.restore()}
+function hpPer(k){const t=kindOf(k);return t==="archer"?Math.max(1,P.hpMult-1):(t==="magnet"?P.hpMult+P.magnetHp:(t==="anvil"?P.hpMult+2:P.hpMult))}
+let grabPid=null,skipping=false,stormT=0,stormAcc=0,offerTitle="CHOOSE AN UPGRADE",offerSub="",hoverPt={x:-999,y:-999},benchDrag=null,deleteMode=false,tb=null,shopLevel=0,upT=0,shopSub="",pb=null,tally=[],tallyT=0,tallyDone=false,heldCols=[],freezeMode=false,shopBtns=[],sparks=[],slowT=0,rec=null,recap=[],aimPt={x:210,y:0},aimT=0,autoRel=false,arrows=[],benchHits=[],spdBtns=[],shakeT=0,shakeA=0,freezeT=0;
+let pucks=[],pops=[],floats=[],striker=null,shots=0,merges=0,gold=0,turn=0;
+const HEROES=[["hero_banker","Banker","Start with +3 gold and earn +1 extra gold every round."],["hero_sharp","Sharpshooter","Your first shot each round is free, and your aim line shows where you'll bounce."],["hero_collector","Collector","Your team can hold 2 more pucks."],["hero_brawler","Brawler","Every puck of yours starts each fight with +2 health."],["hero_scout","Scout","The shop starts with tier 2 already open."]];
+function capNow(){return P.teamCap+(up.hero_collector?2:0)}
+function applyPerk(id){if(id==="hero_banker")gold+=3;else if(id==="hero_sharp"){up.thrifty=true;up.sight=true}else if(id==="hero_scout")shopLevel=Math.max(shopLevel,2)}
+const UPS=[
+ ["sight","Aim sight","Your aim line also shows which way the first puck you hit will go."],
+ ["stay","Stay put","Your puck stays where it stops instead of popping home."],
+ ["matchmaker","Matchmaker","Every merge you make in the shop pays you 1 gold, whether the pucks are on the board or already in your team."],
+ ["big","Big puck","Your puck is 35% bigger, easier to hit things with."],
+ ["thrifty","Thrifty","Your first shot each round is free."],
+ ["reach","Power shot","Every shot is stronger, short pulls included."]];
+let up={},offer=[],cards=[],freeUsed=false;
+let roster=[],lastRun="",lostWin=null,bench=[],forceBattle=false,pulling=false,pullT=0,roundTurn0=0,phase="shop",round=1,banner="",bannerT=0,queue=[],fireT=0,restT=0,fired=false,resultT=0;
+function units(k){return Math.max(1,Math.round(k.scale*k.scale))}
+function hpSize(k){k.scale=Math.sqrt(Math.max(0.25,k.hp/hpPer(k)));k.r=P.size*k.scale}
+let nextDie=0;
+function breakShield(k){k.shield=false;k.hit=1;fl(k.x,k.y-k.r-14,"shield!","#c9d3df");play("shieldBreak",1)}
+function shopIntro(sub){if((round-1)%3===0&&UPS.some(u=>!up[u[0]])){shopSub=sub;pb=null}else phaseBanner("SHOP PHASE",sub,"#2bffcf")}   // with an upgrade pick coming, the SHOP PHASE banner waits until the pick is made
+function phaseBanner(text,sub,col){pb={t:0,text,sub:sub||"",col:col||"#2bffcf"};if(ac)play("swoosh",1)}
+function kill(k){if(pucks.indexOf(k)<0)return;
+ {const kd0=kindOf(k);if(phase==="fight"&&(kd0==="bomb"||kd0==="singularity")&&!k.exploded){k.exploded=true;const R=P.size*(kd0==="bomb"?3.4:4.6),dm=kd0==="bomb"?4:5;   // death explosion: hurts and shoves everything around it, both sides
+  const vic=pucks.filter(o=>o!==k&&!o.striker&&!o.pin&&Math.hypot(o.x-k.x,o.y-k.y)<=R+o.r);
+  for(const o of vic){const dx=o.x-k.x,dy=o.y-k.y,d=Math.hypot(dx,dy)||1;o.vx=(o.vx||0)+dx/d*520;o.vy=(o.vy||0)+dy/d*520;if(o.shield)breakShield(o);else{o.hp-=dm;fl(o.x,o.y-o.r,"-"+dm,"#ff8a8a");if(o.hp<=0)o.dead=true;else hpSize(o)}}
+  for(let i=0;i<24;i++){const an=Math.random()*6.283,sp=200+Math.random()*320;sparks.push({x:k.x,y:k.y,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,t:0,col:i%2?"#ffb21e":"#fff"})}
+  shakeA=Math.max(shakeA,9*P.shake);shakeT=0.3;play("boom",1);for(const o of vic)if(o.dead)kill(o)}}
+ if(phase==="fight"&&kindOf(k)==="splitter"&&!k.split){const hpc=Math.max(1,Math.floor((k.size0||1)*hpPer(k)/2)),u=Math.max(0.25,hpc/hpPer(k));   // Splitter: when it dies it splits in two smaller pucks that keep fighting
+  for(const sg of[-1,1])pucks.push({x:k.x+sg*k.r*0.5,y:k.y,vx:(k.vx||0)+sg*260,vy:k.vy||0,scale:Math.sqrt(u),r:P.size*Math.sqrt(u),col:k.col,hit:1,owned:k.owned,enemy:k.enemy,size0:u,hp:hpc,split:true,bought:-1});
+  for(let i=0;i<10;i++){const an=Math.random()*6.283,sp=140+Math.random()*220;sparks.push({x:k.x,y:k.y,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,t:0,col:"#ff7a2b"})}play("split",1)}
+ if(k.enemy&&(k.boss||!pucks.some(o=>o.enemy&&o!==k)))slowT=k.boss?1.4:0.8;   // slow motion on the last enemy or the boss
+ if(rec&&!k.enemy&&k.owned&&!k.striker&&!k.touched)rec.wasted++;
+ if((kindOf(k)==="comeback"||kindOf(k)==="phoenix")&&!k.cameBack){k.cameBack=true;k.dead=false;pops.push({x:k.x,y:k.y,r:k.r,t:0,col:k.col});play("popOut",0.7);   // comes back once: half health, other side of the board
+  k.hp=Math.max(1,Math.floor(k.size0*hpPer(k)/(kindOf(k)==="phoenix"?1:2)));hpSize(k);let x,y,tries=0;
+  do{x=k.r+Math.random()*(W-2*k.r);y=k.r+60+Math.random()*(H-LINE_H-2*k.r-60);tries++}while(tries<50&&Math.hypot(x-k.x,y-k.y)<W*0.35);
+  k.x=x;k.y=y;k.vx=k.vy=0;k.back="in";k.bt=0;k.vis=0;fl(x,y-k.r-14,"back!","#7be07b");setTimeout(()=>play("popIn",1),120);return}pops.push({x:k.x,y:k.y,r:k.r,t:0,col:k.col});play("popOut",0.5);
+ const now=performance.now(),at=Math.max(now,nextDie);nextDie=at+140;const snd="die"+COLS.indexOf(k.col);   // every death gets its own animal sound, spaced out so none drown
+ setTimeout(()=>play(snd,1),at-now);pucks.splice(pucks.indexOf(k),1)}
+function cost(k){return Math.round(P.price*k.scale*k.scale)}
+function fl(x,y,txt,col){floats.push({x,y,t:0,txt,col:col||"#fff"})}
+
+// --- sounds (Cute & Cozy packs)
+const SFX={grab:"Object_Pick_Up",fling:"Tool_Swing",hit:"Stone_Hit",wall:"Place_Wood",merge:"Crop_Harvest_Pop",buy:"Purchase",no:"Error",popOut:"Clicked_Out",popIn:"Clicked_In",die0:"Duck",die1:"Chick",die2:"Pig",die3:"Cow",die4:"Horse",die5:"Sheep",die6:"Dog",shieldBreak:"Object_Break"};
+let ac=null;const buf={};let lastHit=0,lastWall=0;
+const MUS={},musEl={};let musOn=false,musNow="",musVol={};
+function musWant(){return phase==="title"?"title":(phase==="aim"||phase==="fight")?"battle":phase==="result"?"":"shop"}
+function musTick(dt){if(!musOn)return;const want=musWant();
+ for(const k in MUS){if(!musEl[k]){const a=new Audio(MUS[k]);a.loop=true;a.preload="auto";musEl[k]=a;musVol[k]=0}
+  const a=musEl[k],tgt=(k===want?1:0)*P.musicVol,cur=musVol[k],step=dt*(k===want?0.8:1.4);   // fade in about 1.2 s, out faster
+  musVol[k]=cur<tgt?Math.min(tgt,cur+step*0.5):Math.max(tgt,cur-step*0.5);a.volume=Math.max(0,Math.min(1,musVol[k]));
+  if(musVol[k]>0.001&&a.paused){const pr=a.play();if(pr&&pr.catch)pr.catch(()=>{})}
+  else if(musVol[k]<=0.001&&!a.paused&&k!==want)a.pause()}}
+let master=null,nbuf=null;
+function audioOn(){musOn=true;if(ac)return;ac=new (window.AudioContext||window.webkitAudioContext)();master=ac.createGain();master.gain.value=P.volume;const comp=ac.createDynamicsCompressor();master.connect(comp);comp.connect(ac.destination);
+ nbuf=ac.createBuffer(1,ac.sampleRate*0.6,ac.sampleRate);const d=nbuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}
+// synthesized sound (neon copy): every effect is a short tone or noise burst, no sample files
+function tone(type,f0,f1,dur,vol,delay){delay=delay||0;const t=ac.currentTime+delay,o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.setValueAtTime(f0,t);o.frequency.exponentialRampToValueAtTime(Math.max(20,f1),t+dur);
+ g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(vol,t+0.005);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+0.03)}
+function noise(dur,vol,f0,f1,delay){delay=delay||0;const t=ac.currentTime+delay,s=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();s.buffer=nbuf;f.type="bandpass";f.Q.value=1.2;f.frequency.setValueAtTime(f0,t);f.frequency.exponentialRampToValueAtTime(Math.max(40,f1),t+dur);
+ g.gain.setValueAtTime(vol,t);g.gain.exponentialRampToValueAtTime(0.0001,t+dur);s.connect(f);f.connect(g);g.connect(master);s.start(t);s.stop(t+dur+0.03)}
+const PENTA=[0,2,4,7,9,12];
+function play(k,vol,rate){if(!ac||P.volume<=0)return;vol=vol===undefined?1:vol;rate=rate||1;master.gain.value=P.volume;
+ if(k==="grab")tone("sine",300,560,0.07,0.16*vol);
+ else if(k==="fling"){noise(0.22,0.22*vol,2600,380);tone("sawtooth",220,70,0.16,0.06*vol)}
+ else if(k==="hit"){const f=130+vol*150;tone("sine",f,45,0.14,0.35*vol+0.05);noise(0.05,0.12*vol,3000,900)}
+ else if(k==="wall")tone("square",440,260,0.04,0.07*vol);
+ else if(k==="merge"){const b=392*rate;[0,1,2].forEach((i,n)=>tone("triangle",b*Math.pow(2,PENTA[2*i%6]/12),b*Math.pow(2,PENTA[2*i%6]/12),0.13,0.16,n*0.06))}
+ else if(k==="buy"){tone("triangle",520,520,0.1,0.18);tone("triangle",780,780,0.14,0.18,0.07)}
+ else if(k==="no"){tone("sawtooth",150,80,0.2,0.14)}
+ else if(k==="popOut")tone("sine",760,200,0.1,0.14*vol);
+ else if(k==="popIn")tone("sine",200,760,0.13,0.14*vol);
+ else if(k==="shieldBreak"){noise(0.25,0.3,5000,900);tone("triangle",1300,260,0.22,0.12)}
+ else if(k==="pop"){tone("sine",380*rate,880*rate,0.09,0.22*vol);tone("triangle",1200*rate,1200*rate,0.025,0.06*vol)}
+ else if(k==="swoosh"){noise(0.42,0.3,300,4200);tone("sine",120,420,0.3,0.07)}
+ else if(k==="zap"){tone("sawtooth",900,120,0.12,0.14);noise(0.1,0.12,3500,500)}
+ else if(k==="boom"){noise(0.5,0.4,900,60);tone("sine",110,28,0.45,0.4)}
+ else if(k==="split"){tone("sawtooth",520,200,0.09,0.12);tone("square",700,1100,0.1,0.09,0.05);tone("square",760,1200,0.1,0.09,0.1)}
+ else if(k.indexOf("die")===0){const n=+k.slice(3)||0,b=[262,330,392,494,587,698,784][n%7];tone("square",b*1.6,b*0.5,0.17,0.1*vol);noise(0.08,0.1*vol,2400,600)}}
+
+// --- the coloured pucks sit scattered in the top and middle; your white puck waits at the bottom
+function restart(){pucks=[];pops=[];floats=[];shots=0;merges=0;gold=P.startGold;turn=0;roundTurn0=0;phase="shop";round=1;queue=[];bench=[];arrows=[];up={};freeUsed=false;heldCols=[];freezeMode=false;shopLevel=0;
+ spawnShop();
+ const h=home();striker={x:h.x,y:h.y,vx:0,vy:0,scale:1,r:P.strikerSize*(up.big?1.35:1),col:"#f4f1ff",hit:0,striker:true,back:false};
+ pucks.push(striker)}
+const KIND_INFO={plain:["Plain","No ability. Good for merging up."],magnet:["Magnet","Pulls toward enemies as soon as the fight starts."],archer:["Archer","Shoots arrows at the nearest enemy."],shield:["Shield","Survives one hit."],comeback:["Comeback","Returns once, at half health, somewhere else."],splitter:["Splitter","Splits into two smaller pucks when it dies."],bomb:["Bomb","Explodes on death: 4 damage and a shove to everything near it."],healer:["Healer","Heals +1 health to allies it touches every second."],bouncer:["Bouncer","Doesn't die on contact: takes 1, deals 2."],mage:["Mage","Gets +1 size after every fight it survives (max 6)."],anvil:["Anvil","Three times as heavy, extra health, shoves pucks aside."],vampire:["Vampire","Heals half of the damage it deals."],spinner:["Spinner","Blade ring: 1 damage to touching enemies every half second."],chain:["Chain","Zaps the nearest enemy for 2 every couple of seconds."],gravity:["Gravity well","Pulls nearby enemies toward it."],rally:["Rally","Every ally starts the fight with +2 health."],phase:["Phase","Passes through the first enemy it touches."],phoenix:["Phoenix","Returns once at full health."],titan:["Titan","A giant puck that takes half damage."],singularity:["Singularity","Pulls everything toward it; big explosion on death."]};
+const MAXSIZE=4;
+function mergeTeam(a,b){matchGold(W-60,170);a.scale=Math.sqrt(a.scale*a.scale+b.scale*b.scale);a.r=P.size*a.scale;a.size0=units(a);a.hit=1;bench.splice(bench.indexOf(b),1);merges++;play("merge",1);fl(210,200,"merged!","#2bffcf");pops.push({x:W-40,y:184,r:20,t:0,col:nc(a.col)})}
+function endBenchDrag(){const d=benchDrag;benchDrag=null;if(!d||bench.indexOf(d.k)<0)return;
+ if(!d.moved){bench.splice(bench.indexOf(d.k),1);gold+=1;fl(d.hx-30,d.hy+30,"+1","#f0c860");pops.push({x:d.hx,y:d.hy,r:18,t:0,col:nc(d.k.col)});play("buy",0.7);return}   // a tap sells for 1 gold
+ const t=benchHits.find(h=>h.k!==d.k&&Math.hypot(d.x-h.x,d.y-h.y)<=h.r+12);if(!t)return;
+ if(t.k.col!==d.k.col){play("no",0.6);fl(d.x,d.y-24,"different colours","#ff8a8a")}
+ else if(units(t.k)+units(d.k)>MAXSIZE){play("no",0.6);fl(d.x,d.y-24,"max size "+MAXSIZE,"#ff8a8a")}
+ else mergeTeam(t.k,d.k)}
+function teamCount(){return pucks.filter(k=>k.owned&&!k.enemy&&!k.striker).length+bench.length}
+function teamMatch(u){const ok=k=>k!==u&&k.col===u.col&&units(k)+units(u)<=MAXSIZE;return pucks.find(k=>k.owned&&!k.enemy&&!k.striker&&ok(k))||bench.find(ok)}
+function joinTeam(m,u){matchGold(u.x,u.y);m.scale=Math.sqrt(m.scale*m.scale+u.scale*u.scale);m.r=P.size*m.scale;m.size0=units(m);m.hit=1;pops.push({x:u.x,y:u.y,r:u.r,t:0,col:nc(u.col)});pucks.splice(pucks.indexOf(u),1);merges++}   // team full: buying the same colour grows that puck instead of adding a new one
+function spawnOne(col,idx){const top=60+150,bot=H-LINE_H-60;let x,y,tries=0;
+ do{x=60+Math.random()*(W-120);y=top+Math.random()*(bot-top);tries++}
+ while(tries<200&&pucks.some(p=>Math.hypot(p.x-x,(p.ent?p.ent.ty:p.y)-y)<P.size*2.6));
+ const cc=col||randCol(),sc=KIND[COLS.indexOf(cc)]==="titan"?Math.SQRT2:1;   // Titan is a size-2 puck in the shop
+ pucks.push({x,y:-70,vx:0,vy:0,scale:sc,r:P.size*sc,col:cc,hit:0,owned:false,bought:-1,pin:true,vis:0,ent:{t:-(0.3+(idx||0)*0.13),dur:0.4,ty:y,i:idx||0}})}
+function spawnShop(held){held=held||[];for(let i=0;i<P.count;i++)spawnOne(held.shift(),i)}
+function reroll(){if(phase!=="shop")return;
+ if(gold<P.rerollCost){play("no",0.7);fl(210,150,"need "+P.rerollCost+"g","#ff8a8a");return}
+ const old=shopPucks().filter(k=>!k.frozen);gold-=P.rerollCost;if(P.rerollCost)fl(300,70,"-"+P.rerollCost,"#f0c860");
+ for(const k of old){pops.push({x:k.x,y:k.y,r:k.r,t:0,col:k.col});pucks.splice(pucks.indexOf(k),1)}
+ for(let i=0;i<old.length;i++)spawnOne(undefined,i);play("swoosh",0.6)}   // reroll: refresh every shop puck that is not frozen
+
+// --- battle: starts when your gold can't buy anything left in the shop
+function shopPucks(){return pucks.filter(k=>!k.striker&&!k.owned&&!k.enemy)}
+function allStill(){return pucks.every(k=>!k.back&&(k.striker?!k.vx&&!k.vy:Math.hypot(k.vx,k.vy)<P.strikerReset))}   // unit pucks count as still once they are as slow as your puck's pop-home speed (no invisible 2 s creep before the battle)
+function startBattle(){forceBattle=false;aimT=0;stormT=0;stormAcc=0;skipping=false;phase="aim";banner="";phaseBanner(round===P.finalRound?"BOSS BATTLE":"BATTLE PHASE","Move your cursor to steer","#ff3d8b");play("popOut",1);
+ heldCols=shopPucks().filter(k=>k.frozen).map(k=>k.col);freezeMode=false;deleteMode=false;
+ for(const k of shopPucks()){pops.push({x:k.x,y:k.y,r:k.r,t:0,col:k.col});pucks.splice(pucks.indexOf(k),1)}
+ pucks.splice(pucks.indexOf(striker),1);
+ bench.forEach(k=>pucks.push(k));bench=[];
+ const team=pucks.filter(k=>k.owned).sort((a,b)=>units(b)-units(a));
+ team.forEach(k=>{k.size0=units(k);k.hp=Math.round(k.size0*hpPer(k))});arrows=[];
+ {const rl=team.filter(k=>kindOf(k)==="rally").length;if(rl)team.forEach(k=>{k.hp+=2*rl});if(up.hero_brawler)team.forEach(k=>{k.hp+=2})}   // Rally: every ally starts the fight with extra health
+ roster=team.map((k,i)=>{k.ri=i;return{col:k.col,size0:k.size0}});
+ queue=team.slice();layQueue();
+ // enemy team: total size grows each round, random colours, lined up along the top
+ let total=Math.round(1+round*P.enemyGrow+P.enemyAccel*round*round),foes=[],total0=total;   // enemy size curve
+ while(total>0){const u=Math.min(total,1+Math.floor(Math.random()*Math.min(3,round)));total-=u;
+  foes.push({x:0,y:0,vx:0,vy:0,scale:Math.sqrt(u),r:P.size*Math.sqrt(u),col:randCol(),hit:0,enemy:true,hp:u,size0:u})}
+ if(round===P.finalRound){const bs=Math.min(14,Math.max(6,Math.round(total0*0.4)));foes=foes.filter(()=>Math.random()<0.5).slice(0,3);   // the boss: one big puck, plus a few small escorts (my call)
+  foes.unshift({x:0,y:0,vx:0,vy:0,scale:Math.sqrt(bs),r:P.size*Math.sqrt(bs),col:"#b0344c",hit:0,enemy:true,boss:true,weakA:Math.PI/2,hp:bs,size0:bs})}
+ foes.forEach(f=>{f.hp=f.size0*hpPer(f)});{const rl=foes.filter(f=>kindOf(f)==="rally").length;if(rl)foes.forEach(f=>{f.hp+=2*rl})}
+ pucks.forEach(k=>{k.shield=kindOf(k)==="shield";k.cameBack=false});
+ foes.forEach((f,i)=>{f.x=W*((i+0.5)/foes.length);f.y=40+f.r;f.vis=0;f.pin=true;pucks.push(f)});
+ foes.forEach(f=>{f.back="in";f.bt=-Math.random()*0.3});foes.forEach((f,i)=>setTimeout(()=>play("pop",0.6,1+i*0.05),350+i*90));
+ rec={team:team.length,teamHp:team.reduce((s,k)=>s+k.hp,0),foes:foes.length,foeHp:foes.reduce((s,k)=>s+k.hp,0),wasted:0};recap=[];   // numbers for the end-of-battle recap
+ if(!team.length){banner="No team! You lose this round";bannerT=2;endBattle(false)}}
+function layQueue(){const h=home();let x=h.x;queue.forEach((k,i)=>{k.vx=k.vy=0;k.pin=true;
+ if(i===0){k.x=h.x;k.y=h.y}else{x-=queue[i-1].r+k.r+6;k.x=x;k.y=h.y}})}
+function fire(v){fired=true;phase="fight";restT=0;pulling=false;
+ const vx=v.dx*P.power,vy=v.dy*P.power;
+ autoRel=!!v.auto;queue.forEach((k,i)=>{k.fireAt=i*(v.auto?P.releaseGap:0.12);k.fvx=vx;k.fvy=vy});fireT=0;
+ const foes=pucks.filter(k=>k.enemy),h=home();
+ foes.forEach((f,i)=>{const tx=h.x+(Math.random()-0.5)*W*0.5,ty=h.y-60,dx=tx-f.x,dy=ty-f.y,d=Math.hypot(dx,dy),sp=P.maxPull*P.power*(0.6+Math.random()*0.4);
+  f.pin=false;f.vx=dx/d*sp;f.vy=dy/d*sp});
+ play("fling",1)}
+function endBattle(win){phase="result";resultT=0;lostWin=win;
+ if(rec){const mine=pucks.filter(k=>k.owned&&!k.enemy&&!k.striker),fs=pucks.filter(k=>k.enemy);
+  if(win===true)for(const k of mine)if(kindOf(k)==="mage"&&(k.size0||units(k))<6&&k.ri!==undefined&&roster[k.ri]){k.size0=(k.size0||units(k))+1;roster[k.ri].size0=k.size0;fl(k.x,k.y-k.r,"+1 size","#b44dff")}
+  tally=mine.map((k,i)=>({col:k.col,hp:Math.max(0,Math.round(k.hp||0)),kind:kindOf(k),t0:0.35+i*0.32,chimed:false}));tallyT=0;tallyDone=false;
+  recap=[];if(win===false||win===null){recap.push("Enemy left: "+fs.length+" pucks, "+Math.round(fs.reduce((s,k)=>s+(k.hp||0),0))+" health");if(rec.wasted>0)recap.push(rec.wasted+" of your pucks died without hitting an enemy")}}
+
+ banner=win===true?(round>=P.finalRound?"Boss down! Run complete":"You win!"):(win===false?"You lose":"Draw");bannerT=2.4;play(win===true?"merge":"no",1)}
+let lastRunWin=false;
+function toTitle(msg,won){lastRun=msg||"";lastRunWin=!!won;restart();phase="title";play("popOut",1)}
+function nextRound(){arrows=[];round++;gold+=P.turnGold+(up.hero_banker?1:0);roundTurn0=turn;
+ for(const k of pucks.filter(k=>k.enemy)){pops.push({x:k.x,y:k.y,r:k.r,t:0,col:k.col})}
+ pucks=pucks.filter(k=>!k.enemy&&!k.owned);
+ for(const r of roster)pucks.push({x:0,y:0,vx:0,vy:0,scale:Math.sqrt(r.size0),r:P.size*Math.sqrt(r.size0),col:r.col,hit:0,owned:true,bought:-1,size0:r.size0});
+ const top=60,bot=H-LINE_H-60;
+ for(const k of pucks){k.vx=k.vy=0;k.pin=false;k.hp=undefined;k.scale=Math.sqrt(k.size0||units(k));k.r=P.size*k.scale;   // survivors heal back to their size
+  k.x=60+Math.random()*(W-120);k.y=top+Math.random()*(bot-top);k.bought=-1}
+freeUsed=false;
+ if(!P.teamInShop&&!up.table){bench=pucks.filter(k=>k.owned);pucks=pucks.filter(k=>!k.owned)}   // team waits off the table during the shop
+ spawnShop(heldCols.splice(0));const h=home();striker.x=h.x;striker.y=h.y;striker.vx=striker.vy=0;striker.back="in";striker.bt=0;striker.vis=0;pucks.push(striker);
+ phase="shop";banner="";shopIntro("Round "+round+"/"+P.finalRound+"  ·  +"+P.turnGold+" gold"+(tiersOpen()>tiersOpen(round-1)?"  ·  Tier "+tiersOpen()+" open":"")+(round===P.finalRound?"  ·  FINAL ROUND":""));
+ if((round-1)%3===0){const pool=UPS.filter(u=>!up[u[0]]);offer=[];while(offer.length<3&&pool.length)offer.push(pool.splice(Math.floor(Math.random()*pool.length),1)[0]);offerTitle="CHOOSE AN UPGRADE";offerSub="";
+  if(offer.length){phase="upgrade";banner="";bannerT=0;upT=0}}}
+document.getElementById("restart").onclick=()=>{restart()};
+document.getElementById("resetTop").onclick=()=>{restart()};
+document.getElementById("addgold").onclick=()=>{audioOn();gold+=P.turnGold;play("buy",0.6)};
+document.getElementById("defaults").onclick=()=>{S.forEach(s=>{P[s[0]]=s[5];document.getElementById("s_"+s[0]).value=s[5]});showNums();restart()};
+
+// --- sling input: only your white puck
+let grab=null,pt={x:0,y:0},anchor=null;   // anchor: where the press started (battle aim works from anywhere)
+function pos(e){const r=cv.getBoundingClientRect();return{x:(e.clientX-r.left-VX)/VS,y:(e.clientY-r.top-VY)/VS}}
+cv.addEventListener("pointerdown",e=>{hoverPt=pos(e);audioOn();if(e.button===2){cancelShot();return}if(grab&&e.pointerType==="touch"&&grabPid!==null&&e.pointerId!==grabPid){cancelShot();return}
+ if(e.pointerType==="touch")grabPid=e.pointerId;const p=pos(e);
+ if(phase==="upgrade"){for(const c of cards){if(p.x>c.x&&p.x<c.x+c.w&&p.y>c.y&&p.y<c.y+c.h){up[c.u[0]]=true;applyPerk(c.u[0]);if(c.u[0]==="big")striker.r=P.strikerSize*1.35;
+   phase="shop";banner="";fl(W/2,H*0.3,c.u[1]+"!","#2bffcf");phaseBanner("SHOP PHASE",shopSub,"#2bffcf");play("merge",1)}}return}
+
+ if(phase==="result"&&resultT>0.5){resultT=99;return}   // tap to skip the result screen
+ if(phase==="title"){restart();const hp=HEROES.slice();offer=[];while(offer.length<3&&hp.length)offer.push(hp.splice(Math.floor(Math.random()*hp.length),1)[0]);offerTitle="CHOOSE YOUR HERO";offerSub="for this run";shopSub="Round 1/"+P.finalRound;phase="upgrade";upT=0;banner="";play("popIn",1);return}
+ if(phase==="aim"||phase==="fight"){for(const b of spdBtns){if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){if(b.v==="skip"){skipping=true;play("swoosh",0.5);return}P.battleSpeed=b.v;document.getElementById("s_battleSpeed").value=b.v;showNums();play("grab",0.5);return}}}   // speed buttons
+ if(phase==="aim"||phase==="fight"){aimPt=p;return}   // battle: no sling, the team releases itself toward your cursor or finger
+ if(phase!=="shop")return;
+ for(const b of shopBtns){if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){if(b.id==="reroll")reroll();else if(b.id==="climb")climb();else if(b.id==="delete"){deleteMode=!deleteMode;freezeMode=false;play("grab",0.5)}else{freezeMode=!freezeMode;deleteMode=false;play("grab",0.5)}return}}
+ if(deleteMode){const mine=pucks.find(k=>k.owned&&!k.enemy&&!k.striker&&Math.hypot(k.x-p.x,k.y-p.y)<=k.r+8);
+  if(mine){deleteMode=false;pucks.splice(pucks.indexOf(mine),1);gold+=1;pops.push({x:mine.x,y:mine.y,r:mine.r,t:0,col:nc(mine.col)});for(let i=0;i<10;i++){const an=Math.random()*6.283,sp=120+Math.random()*220;sparks.push({x:mine.x,y:mine.y,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,t:0,col:nc(mine.col)})}
+   fl(mine.x,mine.y-mine.r-8,"+1  sold","#f0c860");play("zap",0.8);return}}
+ if(deleteMode){const t=shopPucks().find(k=>!k.ent&&Math.hypot(k.x-p.x,k.y-p.y)<=k.r+8);deleteMode=false;
+  if(t){if(gold<P.deleteCost){play("no",0.7);fl(t.x,t.y-t.r-8,"need "+P.deleteCost+"g","#ff8a8a")}
+   else{gold-=P.deleteCost;pops.push({x:t.x,y:t.y,r:t.r,t:0,col:nc(t.col)});for(let i=0;i<12;i++){const an=Math.random()*6.283,sp=120+Math.random()*240;sparks.push({x:t.x,y:t.y,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,t:0,col:nc(t.col)})}
+    pucks.splice(pucks.indexOf(t),1);fl(t.x,t.y-t.r-8,"-"+P.deleteCost+"  deleted","#f0c860");play("zap",1)}}return}   // delete: pay gold to remove a shop puck, clearing the way for better ones
+ if(freezeMode){const t=shopPucks().find(k=>Math.hypot(k.x-p.x,k.y-p.y)<=k.r+8);freezeMode=false;
+  if(t){for(const o of shopPucks())if(o!==t)o.frozen=false;t.frozen=!t.frozen;play(t.frozen?"popIn":"popOut",0.6);fl(t.x,t.y-t.r-8,t.frozen?"held":"released","#9fe8ff")}return}   // freeze: tap Freeze, then a shop puck; it stays for next round (one at a time)
+ {const h=benchHits.find(h=>Math.hypot(p.x-h.x,p.y-h.y)<=h.r+8);if(h){benchDrag={k:h.k,x:p.x,y:p.y,sx:p.x,sy:p.y,moved:false,hx:h.x,hy:h.y};try{cv.setPointerCapture(e.pointerId)}catch(er){}return}}
+ if(Math.hypot(striker.vx,striker.vy)>4||striker.back)return;
+ play("grab",0.8);grab=striker;anchor=p;pt=p;cv.setPointerCapture(e.pointerId);cv.style.cursor="grabbing"});
+function cancelShot(){if(benchDrag){benchDrag=null;return}if(!grab)return;const g=grab;grab=null;anchor=null;cv.style.cursor="grab";play("no",0.5);fl(g.x,g.y-g.r-14,"cancelled","#8fd9c8")}
+cv.addEventListener("contextmenu",e=>{e.preventDefault();cancelShot()});
+cv.addEventListener("pointerleave",()=>{hoverPt={x:-999,y:-999}});
+cv.addEventListener("pointermove",e=>{if(grab&&grabPid!==null&&e.pointerType==="touch"&&e.pointerId!==grabPid)return;const p=pos(e);aimPt=p;hoverPt=p;if(benchDrag){benchDrag.x=p.x;benchDrag.y=p.y;if(Math.hypot(p.x-benchDrag.sx,p.y-benchDrag.sy)>10)benchDrag.moved=true;return}if(grab&&(e.buttons&2)){cancelShot();return}if(grab)pt=p});
+function maxPull(){return P.maxPull}
+function shotVel(v){const L=v.L||1,boost=up.reach&&phase==="shop";const k=P.power*(boost?1.3:1),floor=boost?160:0;return{vx:v.dx*k+v.dx/L*floor,vy:v.dy*k+v.dy/L*floor}}
+function pullVec(){const o=anchor||grab;let dx=o.x-pt.x,dy=o.y-pt.y;const L=Math.hypot(dx,dy),M=maxPull();
+ if(L>M){dx*=M/L;dy*=M/L}return{dx,dy,L:Math.min(L,M)}}
+cv.addEventListener("pointerup",e=>{if(e.pointerType==="touch")hoverPt={x:-999,y:-999};if(benchDrag){endBenchDrag();return}if(!grab)return;const v=pullVec();grab=null;anchor=null;cv.style.cursor="grab";
+ if(v.L<=6)return;if(phase==="aim"){fire(v);return}
+ const shotNow=(up.thrifty&&!freeUsed)?0:P.shotCost;
+ if(gold<shotNow){play("no");fl(striker.x,striker.y-striker.r,"need "+shotNow+"g","#ff8a8a");forceBattle=true;return}   // can't afford a shot: the battle starts
+ if(up.thrifty&&!freeUsed){freeUsed=true;fl(striker.x,striker.y-striker.r-10,"free shot","#8fe06a")}
+ gold-=shotNow;if(shotNow)fl(striker.x,striker.y-striker.r-10,"-"+shotNow,"#f0c860");{const sv=shotVel(v);striker.vx=sv.vx;striker.vy=sv.vy}shots++;turn++;play("fling",0.3+0.7*v.L/P.maxPull)});
+
+// --- same colours merge when they touch; your white puck never merges
+function matchGold(x,y){if(up.matchmaker&&phase==="shop"){gold+=1;fl(x,y-26,"+1 match","#ffd24a")}}   // Matchmaker upgrade: a merge in the shop pays 1 gold
+function merge(a,b){matchGold(a.x,a.y);const ma=a.r*a.r,mb=b.r*b.r,m=ma+mb;
+ const own=a.owned||b.owned;a.owned=own;a.bought=Math.max(a.bought,b.bought);
+ a.x=(a.x*ma+b.x*mb)/m;a.y=(a.y*ma+b.y*mb)/m;a.vx=(a.vx*ma+b.vx*mb)/m;a.vy=(a.vy*ma+b.vy*mb)/m;
+ a.scale=Math.sqrt(a.scale*a.scale+b.scale*b.scale);a.r=P.size*a.scale;a.hit=1;merges++;
+ pucks.splice(pucks.indexOf(b),1);pops.push({x:a.x,y:a.y,r:a.r,t:0,col:a.col});play("merge",1,1.25/Math.sqrt(a.scale))}
+
+// --- physics
+let bolts=[];
+function stormTick(dt){if(!P.stormStart)return;stormT+=dt;if(stormT<P.stormStart)return;stormAcc+=dt;
+ if(stormAcc>=1.2){stormAcc=0;const lvl=1+Math.floor((stormT-P.stormStart)/10);   // the storm: every 1.2 s everything on the board loses health, a little more every 10 s
+  for(const o of pucks.slice()){if(o.striker||o.pin||o.back||o.ent)continue;o.hp-=lvl;fl(o.x,o.y-o.r,"-"+lvl,"#ff3d5a");if(o.hp<=0){o.dead=true;kill(o)}else hpSize(o)}
+  play("zap",0.5);shakeA=Math.max(shakeA,3*P.shake);shakeT=0.15}}
+function kindTick(dt){stormTick(dt);for(const k of pucks.slice()){if(k.pin||k.striker||k.back||k.ent||pucks.indexOf(k)<0)continue;const kd=kindOf(k);if(!kd)continue;
+  const foes=pucks.filter(o=>!o.striker&&!o.pin&&!o.back&&!o.ent&&!!o.enemy!==!!k.enemy),mates=pucks.filter(o=>o!==k&&!o.striker&&!o.pin&&!o.back&&!o.ent&&!!o.enemy===!!k.enemy);
+  const hurt=(o,n,col)=>{if(o.shield){breakShield(o);return}o.hp-=n;fl(o.x,o.y-o.r,"-"+n,col||"#ff8a8a");if(o.hp<=0){o.dead=true;kill(o)}else hpSize(o)};
+  if(kd==="healer"){k.hT=(k.hT||0)-dt;if(k.hT<=0){k.hT=0.9;for(const o of mates)if(Math.hypot(o.x-k.x,o.y-k.y)<=k.r+o.r+12&&o.size0){const mx=Math.round(o.size0*hpPer(o));if(o.hp<mx){o.hp+=1;fl(o.x,o.y-o.r,"+1","#4dffb8");hpSize(o)}}}}
+  else if(kd==="spinner"){k.spin=(k.spin||0)+dt*6;k.sT=(k.sT||0)-dt;if(k.sT<=0){k.sT=0.45;for(const o of foes)if(Math.hypot(o.x-k.x,o.y-k.y)<=k.r+o.r+16)hurt(o,1,"#ff8c1a")}}
+  else if(kd==="chain"){k.zT=(k.zT===undefined?1.2:k.zT)-dt;if(k.zT<=0&&foes.length){k.zT=2.2;let b=null,bd=1e9;for(const o of foes){const d=Math.hypot(o.x-k.x,o.y-k.y);if(d<bd){bd=d;b=o}}
+   if(b){bolts.push({x1:k.x,y1:k.y,x2:b.x,y2:b.y,t:0});play("zap",0.6);for(let i=0;i<6;i++){const an=Math.random()*6.283;sparks.push({x:b.x,y:b.y,vx:Math.cos(an)*200,vy:Math.sin(an)*200,t:0,col:"#4da6ff"})}hurt(b,2,"#4da6ff")}}}
+  else if(kd==="gravity"){for(const o of foes){const dx=k.x-o.x,dy=k.y-o.y,d=Math.hypot(dx,dy)||1;if(d<k.r+130&&d>k.r+o.r){o.vx+=dx/d*380*dt;o.vy+=dy/d*380*dt}}}
+  else if(kd==="singularity"){for(const o of foes.concat(mates)){const dx=k.x-o.x,dy=k.y-o.y,d=Math.hypot(dx,dy)||1;if(d<k.r+170&&d>k.r+o.r){o.vx+=dx/d*260*dt;o.vy+=dy/d*260*dt}}}}}
+function step(dt){
+ if(phase==="fight")kindTick(dt);
+ if(phase!=="upgrade")for(const k of pucks)if(k.ent){const e=k.ent;e.t+=dt;if(e.t<0){k.vis=0;continue}const p=Math.min(1,e.t/e.dur),ez=1-Math.pow(1-p,3);k.y=-70+(e.ty+70)*ez;k.vis=Math.min(1,p*4);
+  if(p>=1){k.y=e.ty;k.vis=1;k.hit=1;k.pin=false;delete k.ent;pops.push({x:k.x,y:k.y,r:k.r,t:0,col:nc(k.col)});play("pop",0.7,1+e.i*0.06)}}
+ const damp=Math.exp(-P.friction*dt);
+ if(phase==="fight"){for(const b of pucks){if(!b.boss||b.pin||b.back)continue;
+   b.weakA=(b.weakA===undefined?Math.PI/2:b.weakA)+dt*1.6;   // the weak spot circles the boss
+   b.atkT=(b.atkT===undefined?7:b.atkT)-dt;
+   if(b.atkT<=0){b.atkGap=Math.max(3.5,(b.atkGap||7)-0.5);b.atkT=b.atkGap;   // the slam: shoves and hurts your pucks, a bit faster each time
+    shakeA=Math.max(shakeA,10*P.shake);shakeT=0.35;play("hit",1);fl(b.x,b.y-b.r-22,"SLAM!","#ff6a6a");b.hit=1;
+    for(const k of pucks.slice()){if(k.enemy||k.striker||k.pin||k.back)continue;const dx=k.x-b.x,dy=k.y-b.y,d=Math.hypot(dx,dy)||1;k.vx+=dx/d*650;k.vy+=dy/d*650;
+     if(k.shield)breakShield(k);else{k.hp-=3;if(k.hp<=0)kill(k);else{fl(k.x,k.y-k.r,"-3","#ff8a8a");hpSize(k)}}}}}}
+ if(phase==="fight"){fireT+=dt;for(const k of queue){if(k.pin&&fireT>=k.fireAt){const h=home();k.x=h.x;k.y=h.y;k.pin=false;
+   if(autoRel){let dx=aimPt.x-h.x,dy=Math.min(aimPt.y-h.y,-30);const d=Math.hypot(dx,dy)||1;k.vx=dx/d*P.releaseSpeed;k.vy=dy/d*P.releaseSpeed}else{k.vx=k.fvx;k.vy=k.fvy}}}}   // each puck leaves toward where your cursor is at that moment
+ if(phase==="fight"){for(const k of pucks){if(k.pin||k.striker||kindOf(k)!=="archer")continue;
+   k.shootT=(k.shootT??Math.random()*P.archerEvery)-dt;if(k.shootT>0)continue;k.shootT=P.archerEvery;
+   let best=null,bd=1e9;for(const o of pucks){if(o.pin||o.striker||!!o.enemy===!!k.enemy)continue;const d=Math.hypot(o.x-k.x,o.y-k.y);if(d<bd){bd=d;best=o}}
+   if(best){const sp=700;arrows.push({x:k.x,y:k.y,vx:(best.x-k.x)/bd*sp,vy:(best.y-k.y)/bd*sp,enemy:!!k.enemy,dmg:units(k),t:0});play("fling",0.35,1.6)}}
+  for(const a of arrows){a.t+=dt;
+   let mg=null,md=1e9;for(const o of pucks){if(o.pin||o.striker||!!o.enemy===a.enemy||kindOf(o)!=="magnet")continue;const d=Math.hypot(o.x-a.x,o.y-a.y);if(d<md){md=d;mg=o}}
+   if(mg&&md>0){const sp=Math.hypot(a.vx,a.vy);a.vx+=(mg.x-a.x)/md*P.arrowPull*dt;a.vy+=(mg.y-a.y)/md*P.arrowPull*dt;const s2=Math.hypot(a.vx,a.vy);a.vx*=sp/s2;a.vy*=sp/s2}   // arrows bend toward enemy magnets
+   a.x+=a.vx*dt;a.y+=a.vy*dt;
+   for(const o of pucks){if(o.pin||o.striker||!!o.enemy===a.enemy)continue;if(Math.hypot(o.x-a.x,o.y-a.y)<o.r){a.t=9;if(o.shield){breakShield(o);break}o.hp-=a.dmg;o.hit=1;
+     fl(o.x,o.y-o.r,o.hp>0?String(o.hp):"pop","#fff");play("hit",0.6,1.4);if(o.hp<=0)kill(o);else hpSize(o);break}}}
+  arrows=arrows.filter(a=>a.t<1.5&&a.x>-20&&a.x<W+20&&a.y>-20&&a.y<H+20)}
+ if(phase==="fight"){for(const k of pucks){if(k.pin||k.striker)continue;if(!pulling&&kindOf(k)!=="magnet")continue;let best=null,bd=1e9;
+   for(const o of pucks){if(o.pin||o.striker||!!o.enemy===!!k.enemy)continue;const d=Math.hypot(o.x-k.x,o.y-k.y);if(d<bd){bd=d;best=o}}
+   if(best&&bd>0){k.vx+=(best.x-k.x)/bd*P.pullTogether*dt;k.vy+=(best.y-k.y)/bd*P.pullTogether*dt}}}
+ for(const k of pucks){if(k===grab||(k.pin&&!k.back)){continue}
+  if(k.back){k.bt+=dt;            // white puck pops out where it stopped, then pops in at home
+   if(k.back==="out"){const f=Math.min(1,k.bt/OUT_T);k.vis=f<0.35?1+0.25*(f/0.35):1.25*(1-(f-0.35)/0.65);
+    if(f>=1){const h=home();k.x=h.x;k.y=h.y;k.back="in";k.bt=0;k.vis=0;play("popIn",0.8)}}
+   else{const f=Math.min(1,k.bt/IN_T),c1=1.9,c3=c1+1;k.vis=1+c3*Math.pow(f-1,3)+c1*Math.pow(f-1,2);
+    if(f<0)k.vis=0;if(f>=1){k.vis=1;k.back=false}}
+   continue}
+  k.x+=k.vx*dt;k.y+=k.vy*dt;k.vx*=damp;k.vy*=damp;
+  if(k.striker&&!k.back&&(k.vx||k.vy)&&Math.hypot(k.vx,k.vy)<P.strikerReset){k.vx=k.vy=0;const h=home();if(!up.stay&&Math.hypot(h.x-k.x,h.y-k.y)>3){k.back="out";k.bt=0;play("popOut",0.8)}}
+  if(Math.hypot(k.vx,k.vy)<4&&!(phase==="fight"&&pulling)){k.vx=k.vy=0;
+   if(k.striker){const h=home();if(!up.stay&&Math.hypot(h.x-k.x,h.y-k.y)>3){k.back="out";k.bt=0;play("popOut",0.8)}}}
+  if(k.x<k.r){k.x=k.r;k.wallHit=Math.abs(k.vx);k.vx=Math.abs(k.vx)*P.wallBounce}
+  if(k.x>W-k.r){k.x=W-k.r;k.wallHit=Math.abs(k.vx);k.vx=-Math.abs(k.vx)*P.wallBounce}
+  if(k.y<k.r){k.y=k.r;k.wallHit=Math.abs(k.vy);k.vy=Math.abs(k.vy)*P.wallBounce}
+  if(k.y>H-k.r){k.y=H-k.r;k.wallHit=Math.abs(k.vy);k.vy=-Math.abs(k.vy)*P.wallBounce}
+  if(!k.striker&&!k.enemy&&!k.pin&&!k.back){const L=H-LINE_H;
+   if(k.y+k.r<=L)k.above=true;
+   if(phase==="shop"||k.above){if(k.y+k.r>L){k.y=L-k.r;if(k.vy>0){k.wallHit=Math.max(k.wallHit||0,k.vy);k.vy=-k.vy*P.wallBounce}}}
+   if(phase!=="shop"&&phase!=="fight")k.above=false}
+  if(k.wallHit){const sp=k.wallHit;k.wallHit=0;const t=performance.now();if(sp>120&&t-lastWall>60){lastWall=t;play("wall",Math.min(1,sp/900))}}
+  if(k.tried&&k.tried!==turn)k.tried=0;k.hit=Math.max(0,k.hit-dt*3)}
+ for(let i=0;i<pucks.length;i++)for(let j=i+1;j<pucks.length;j++){const a=pucks[i],b=pucks[j];
+  if(a.back||b.back||a.pin||b.pin)continue;
+  if(phase==="result")continue;
+  let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy),m=a.r+b.r;if(d>=m||d===0)continue;
+  {let skip=false;const nw=performance.now();for(const[x,y]of[[a,b],[b,a]])if(kindOf(x)==="phase"&&!!x.enemy!==!!y.enemy&&!y.striker){if(x.phWith===y&&nw<x.phUntil)skip=true;else if(!x.phUsed){x.phUsed=true;x.phWith=y;x.phUntil=nw+650;skip=true;fl(x.x,x.y-x.r,"phase","#d9d9ff")}}if(skip)continue}   // Phase: passes through the first enemy it touches
+  if(!!a.enemy!==!!b.enemy&&!a.striker&&!b.striker){   // battle: the bigger puck always wins
+   const key=Math.min(pucks.indexOf(a),pucks.indexOf(b))+"_"+(a.id||(a.id=Math.random()))+(b.id||(b.id=Math.random()));
+   const now=performance.now();a.cd=a.cd||{};if(!a.cd[b.id]||now-a.cd[b.id]>350){a.cd[b.id]=now;
+    for(const[k,o]of[[a,b],[b,a]])if(!k.enemy&&o.enemy&&kindOf(k)==="magnet"){k.size0=(k.size0||units(k))+1/hpPer(k);k.hp=Math.round(k.hp+1);if(k.ri!==undefined&&roster[k.ri])roster[k.ri].size0=k.size0;fl(k.x,k.y-k.r-18,"+1 max","#b9a2ff")}
+    a.touched=b.touched=true;const bo=a.boss?a:(b.boss?b:null),bn=kindOf(a)==="bouncer"?a:(kindOf(b)==="bouncer"?b:null);
+    if(bo){const al=bo===a?b:a,ang=Math.atan2(al.y-bo.y,al.x-bo.x),dA=Math.abs(((ang-(bo.weakA||0))%(2*Math.PI)+3*Math.PI)%(2*Math.PI)-Math.PI);
+     if(dA<0.6){bo.hp-=al.hp*2;al.hit=1;fl(bo.x,bo.y-bo.r-22,"WEAK SPOT!","#ffe08a");play("merge",1)}   // boss: a hit on the glowing weak spot does double your puck's health and your puck survives
+     else{bo.hp-=Math.max(1,Math.ceil(al.hp/3));if(al.shield)breakShield(al);else al.hp=0}}   // anywhere else it is armoured: it only takes a third and your puck dies
+    else if(bn){const o=bn===a?b:a;if(o.shield)breakShield(o);else o.hp-=2;if(bn.shield)breakShield(bn);else bn.hp-=1;fl(bn.x,bn.y-bn.r,"bounce","#ffe14d")}   // Bouncer: no kill on contact; it takes 1, deals 2
+    else {const lose=a.hp===b.hp?[a,b]:[a.hp<b.hp?a:b];
+     if(lose.length===1){const w=lose[0]===a?b:a,l=lose[0];if(l.shield)breakShield(l);else{w.hp-=Math.ceil(l.hp*(kindOf(w)==="titan"?0.5:1));if(kindOf(w)==="vampire")w.hp+=Math.ceil(l.hp/2);l.hp=0}}
+     else for(const k of lose){if(k.shield)breakShield(k);else k.hp=0}}
+    for(const k of [a,b]){fl(k.x,k.y-k.r,k.hp>0?String(k.hp):"pop","#fff");
+     if(k.hp<=0){k.dead=true}else{hpSize(k)}}
+    for(let i=0;i<(a.hp<=0||b.hp<=0?16:8);i++){const an=Math.random()*6.283,sp=120+Math.random()*260;sparks.push({x:(a.x+b.x)/2,y:(a.y+b.y)/2,vx:Math.cos(an)*sp,vy:Math.sin(an)*sp,t:0,col:i%2?"#ffe08a":"#fff"})}   // hit sparks
+    play("hit",1);{const dead=(a.hp<=0||b.hp<=0);shakeA=Math.max(shakeA,(dead?7:3)*P.shake);shakeT=0.2;if(dead&&P.shake>0)freezeT=Math.max(freezeT,0.06*P.shake/0.6)}   // juice: bump the board, and freeze a moment when a puck dies
+    if(a.dead||b.dead){for(const k of [a,b])if(k.dead)kill(k);return}}}
+  else if(a.striker||b.striker){const u=a.striker?b:a;   // your white puck buys what it hits
+   if(!u.owned&&!u.tried){u.tried=turn;const c=cost(u);
+    if(gold>=c){
+     if(teamCount()>=capNow()){const m=teamMatch(u),st=a.striker?a:b;
+      if(m){gold-=c;fl(u.x,u.y-u.r,"-"+c,"#f0c860");fl(u.x,u.y-u.r-24,"joined your team!","#2bffcf");joinTeam(m,u);play("merge",1);return}
+      play("no",0.7);fl(u.x,u.y-u.r,"team full: sell one","#ff8a8a");st.vx=st.vy=0;st.back="out";st.bt=0;play("popOut",0.8);return}
+     gold-=c;u.owned=true;u.bought=turn;play("buy",0.9);fl(u.x,u.y-u.r,"-"+c,"#f0c860")}
+    else{play("no",0.7);fl(u.x,u.y-u.r,"need "+c+"g","#ff8a8a");   // can't pay: the shot ends right here
+     const st=a.striker?a:b;st.vx=st.vy=0;st.back="out";st.bt=0;play("popOut",0.8);return}}}
+  else if(a.col===b.col&&phase!=="shop"){if(!!a.enemy===!!b.enemy){const hp=(a.hp||0)+(b.hp||0);merge(a,b);a.hp=hp;a.size0=(a.size0||0)+(b.size0||0);hpSize(a);return}}
+  else if(a.col===b.col){
+   if(a.owned===b.owned){merge(a,b);return}
+   else{const o=a.owned?a:b,u=a.owned?b:a;
+   if(o.bought===turn){fl(u.x,u.y-u.r,"free!","#8fe06a");merge(o,u);o.bought=turn;return}   // bought this turn: the second one is free
+   const c=cost(u);if(gold>=c){gold-=c;fl(u.x,u.y-u.r,"-"+c,"#f0c860");play("buy",0.7);merge(o,u);return}}
+  }
+  const nx=dx/d,ny=dy/d;
+  const ma=a===grab?1e9:a.r*a.r*(kindOf(a)==="anvil"?3:1),mb=b===grab?1e9:b.r*b.r*(kindOf(b)==="anvil"?3:1),over=m-d;   // Anvil is three times as heavy
+  a.x-=nx*over*mb/(ma+mb);a.y-=ny*over*mb/(ma+mb);b.x+=nx*over*ma/(ma+mb);b.y+=ny*over*ma/(ma+mb);
+  const rv=(b.vx-a.vx)*nx+(b.vy-a.vy)*ny;if(rv>0)continue;
+  {const t=performance.now();if(-rv>80&&t-lastHit>50){lastHit=t;play("hit",Math.min(1,-rv/900))}}
+  const s=Math.min(1,-rv/600);a.hit=Math.max(a.hit,s);b.hit=Math.max(b.hit,s);
+  const jimp=-(1+P.puckBounce)*rv/(1/ma+1/mb);
+  a.vx-=jimp*nx/ma;a.vy-=jimp*ny/ma;b.vx+=jimp*nx/mb;b.vy+=jimp*ny/mb}}
+
+// --- path preview: your puck alone, with friction and walls
+function preview(){const v=pullVec();cx.fillStyle="rgba(255,255,255,.55)";if(v.L<=6)return;const sv=grab.striker?shotVel(v):{vx:v.dx*P.power,vy:v.dy*P.power};let x=grab.x,y=grab.y,vx=sv.vx,vy=sv.vy,r=grab.r;
+ const dt=1/60,damp=Math.exp(-P.friction*dt),n=Math.round(P.preview*60);cx.fillStyle="rgba(255,255,255,.55)";
+ for(let i=0;i<n;i++){x+=vx*dt;y+=vy*dt;vx*=damp;vy*=damp;
+  if(x<r){x=r;vx=Math.abs(vx)*P.wallBounce}if(x>W-r){x=W-r;vx=-Math.abs(vx)*P.wallBounce}
+  if(y<r){y=r;vy=Math.abs(vy)*P.wallBounce}if(y>H-r){y=H-r;vy=-Math.abs(vy)*P.wallBounce}
+  if(i%4===0){cx.beginPath();cx.arc(x,y,2.5,0,7);cx.fill()}
+  if(up.sight&&grab.striker){let hitK=null;for(const k of pucks){if(k===grab||k.striker||k.pin)continue;if(Math.hypot(k.x-x,k.y-y)<k.r+r){hitK=k;break}}
+   if(hitK){const d=Math.hypot(hitK.x-x,hitK.y-y)||1,nx=(hitK.x-x)/d,ny=(hitK.y-y)/d;
+    cx.strokeStyle="rgba(143,224,106,.9)";cx.lineWidth=2;cx.setLineDash([6,5]);cx.beginPath();cx.moveTo(hitK.x,hitK.y);cx.lineTo(hitK.x+nx*140,hitK.y+ny*140);cx.stroke();
+    cx.beginPath();cx.arc(hitK.x,hitK.y,hitK.r+5,0,7);cx.stroke();cx.setLineDash([]);break}}
+  if(Math.hypot(vx,vy)<4)break}}
+
+function wrapFill(text,y,fs0,wt,fam,maxW){let fs=fs0,lines;   // draw centred text that wraps and shrinks to fit the board (long messages were cut off at the edges)
+ for(;;){cx.font=wt+" "+fs+"px "+fam;lines=[];let cur="";for(const w of String(text).split(/\s+/)){const t=cur?cur+" "+w:w;if(cx.measureText(t).width>maxW&&cur){lines.push(cur);cur=w}else cur=t}if(cur)lines.push(cur);
+  if(fs<=14||lines.every(l=>cx.measureText(l).width<=maxW))break;fs-=1}
+ const lh=fs*1.25;lines.forEach((l,i)=>cx.fillText(l,W/2,y+(i-(lines.length-1)/2)*lh))}
+function draw(dt){cx.setTransform(1,0,0,1,0,0);cx.fillStyle="#0d0b14";cx.fillRect(0,0,cv.width,cv.height);   // clear the WHOLE canvas in device pixels (it was scaled by the page zoom, so below 100% zoom a strip at the bottom and right was never cleared and old frames piled up there)
+ let ox=0,oy=0;if(shakeT>0){shakeT-=dt;const f=Math.max(0,shakeT/0.2);ox=(Math.random()-.5)*2*shakeA*f;oy=(Math.random()-.5)*2*shakeA*f;if(shakeT<=0)shakeA=0}
+ cx.setTransform(dpr*VS,0,0,dpr*VS,dpr*VX+ox*VS,dpr*VY+oy*VS);cx.save();cx.beginPath();cx.rect(-2,-2,W+4,H+4);cx.clip();   // draw only inside the board: the team waiting in line off the left edge no longer shows on desktop
+ cx.fillStyle="#07060d";cx.fillRect(0,0,W,H);
+ cx.save();cx.shadowColor="#2bffcf";cx.shadowBlur=14;cx.strokeStyle="rgba(43,255,207,.75)";cx.lineWidth=2;cx.strokeRect(-1,-1,W+2,H+2);cx.restore();
+ cx.strokeStyle="rgba(43,255,207,.06)";cx.lineWidth=1;for(let x=0;x<W;x+=40){cx.beginPath();cx.moveTo(x,0);cx.lineTo(x,H);cx.stroke()}
+ for(let y=0;y<H;y+=40){cx.beginPath();cx.moveTo(0,y);cx.lineTo(W,y);cx.stroke()}
+ cx.strokeStyle="rgba(255,61,139,.55)";cx.lineWidth=2;cx.setLineDash([8,6]);cx.beginPath();cx.moveTo(0,H-LINE_H);cx.lineTo(W,H-LINE_H);cx.stroke();cx.setLineDash([]);
+ if(grab){const v=pullVec();
+  cx.strokeStyle="#f0b040";cx.lineWidth=3;cx.beginPath();cx.moveTo(grab.x,grab.y);cx.lineTo(grab.x-v.dx,grab.y-v.dy);cx.stroke();
+  preview();
+  const f=v.L/maxPull();cx.fillStyle="#333";cx.fillRect(grab.x-30,grab.y+grab.r+10,60,7);
+  cx.fillStyle=f>.95?"#ff6a6a":"#8fe06a";cx.fillRect(grab.x-30,grab.y+grab.r+10,60*f,7)}
+ for(const q of pops){q.t+=dt;const f=q.t/0.45;cx.beginPath();cx.arc(q.x,q.y,q.r*(1+f*1.2),0,7);
+  cx.strokeStyle=q.col;cx.globalAlpha=Math.max(0,1-f);cx.lineWidth=4;cx.stroke();cx.globalAlpha=1}
+ pops=pops.filter(q=>q.t<0.45);
+ for(const k of pucks){const vis=k.vis===undefined?1:k.vis;if(vis<=0.01)continue;{const R=Math.max(0.1,k.r*vis*(1+k.hit*.12)),col=k.striker?"#eaf4ff":nc(k.col),sp=Math.hypot(k.vx||0,k.vy||0);
+   k.tr=k.tr||[];if(sp>90&&!k.pin){k.tr.push({x:k.x,y:k.y});if(k.tr.length>8)k.tr.shift()}else if(k.tr.length)k.tr.shift();
+   cx.save();cx.globalCompositeOperation="lighter";
+   for(let i=0;i<k.tr.length;i++){const a=(i+1)/k.tr.length;cx.globalAlpha=a*0.22;cx.beginPath();cx.arc(k.tr[i].x,k.tr[i].y,R*(0.5+0.4*a),0,7);cx.fillStyle=col;cx.fill()}
+   cx.globalAlpha=0.28+0.25*k.hit;const gr=cx.createRadialGradient(k.x,k.y,R*0.5,k.x,k.y,R*2);gr.addColorStop(0,col);gr.addColorStop(1,"rgba(0,0,0,0)");cx.fillStyle=gr;cx.beginPath();cx.arc(k.x,k.y,R*2,0,7);cx.fill();
+   cx.restore();
+   cx.beginPath();cx.arc(k.x,k.y,R,0,7);cx.fillStyle="#07060d";cx.fill();cx.globalAlpha=0.2+0.4*k.hit;cx.fillStyle=col;cx.fill();cx.globalAlpha=1;
+   cx.save();cx.shadowColor=col;cx.shadowBlur=k.owned?18:11;cx.lineWidth=k.owned?4:2.5;cx.strokeStyle=k===grab?"#ffb21e":col;cx.beginPath();cx.arc(k.x,k.y,R,0,7);cx.stroke();cx.restore();
+   if(k.owned&&!k.striker){cx.beginPath();cx.arc(k.x,k.y,Math.max(0.1,R-6),0,7);cx.lineWidth=1.2;cx.strokeStyle="rgba(255,255,255,.55)";cx.stroke()}}
+  if(k.enemy){cx.lineWidth=2;cx.strokeStyle="#ff3d5a";cx.setLineDash([6,4]);cx.beginPath();cx.arc(k.x,k.y,Math.max(0.1,k.r*vis-4),0,7);cx.stroke();cx.setLineDash([])}
+  if(k.frozen){cx.beginPath();cx.arc(k.x,k.y,k.r*vis+6,0,7);cx.lineWidth=4;cx.strokeStyle="#9fe8ff";cx.stroke()}
+  if(k.boss){cx.beginPath();cx.arc(k.x,k.y,Math.max(0.1,k.r*vis)-3,(k.weakA===undefined?Math.PI/2:k.weakA)-0.6,(k.weakA===undefined?Math.PI/2:k.weakA)+0.6);cx.lineWidth=10;cx.lineCap="round";cx.strokeStyle="#ffe08a";cx.stroke();cx.lineCap="butt"}   // the weak spot
+  if(!k.striker){const lab=k.hp!==undefined?String(k.hp):(k.owned?"YOURS":cost(k)+"g");
+   cx.fillStyle="#fff";cx.font=(k.hp!==undefined?"800 18px":"700 13px")+" system-ui";cx.textAlign="center";cx.fillText(lab,k.x,k.y+6);
+   const kd=kindOf(k);if(kd){icon(kd,k.x,k.y-k.r*vis*0.46,Math.max(5,k.r*vis*0.2),nc(k.col))};
+   if(kd==="spinner"){cx.save();cx.translate(k.x,k.y);cx.rotate(k.spin||0);cx.strokeStyle=nc(k.col);cx.lineWidth=3;cx.shadowColor=nc(k.col);cx.shadowBlur=8;for(let i=0;i<3;i++){cx.rotate(2.094);cx.beginPath();cx.moveTo(k.r*vis+2,0);cx.lineTo(k.r*vis+15,0);cx.stroke()}cx.restore()}
+   if(kd==="gravity"&&phase==="fight"){cx.save();cx.globalAlpha=0.14;cx.strokeStyle=nc(k.col);cx.lineWidth=2;cx.setLineDash([4,7]);cx.beginPath();cx.arc(k.x,k.y,k.r*vis+130,0,7);cx.stroke();cx.restore()};if(k.boss){cx.font="800 13px ui-monospace,Menlo,Consolas,monospace";cx.fillText("BOSS",k.x,k.y-k.r*vis*0.45);if(k.atkT!==undefined&&phase==="fight"){cx.font="800 15px ui-monospace,Menlo,Consolas,monospace";cx.fillStyle="#ffe08a";cx.fillText("SLAM in "+Math.max(0,Math.ceil(k.atkT)),k.x,k.y+k.r*vis*0.62)}}if(!k.owned&&k.hp===undefined){const t=tierOf(k);for(let p=0;p<t;p++){cx.fillStyle=TIER_COL[t-1];cx.beginPath();cx.arc(k.x+(p-(t-1)/2)*7,k.y+k.r*vis*0.66,2.4,0,7);cx.fill()}}cx.textAlign="left"}
+  if(k.shield){cx.beginPath();cx.arc(k.x,k.y,k.r*vis+7,0,7);cx.strokeStyle="#e8eef6";cx.lineWidth=3;cx.setLineDash([3,3]);cx.stroke();cx.setLineDash([])}}
+ cx.save();cx.shadowColor="#15131f";cx.shadowBlur=6;
+ cx.fillStyle="#8c84b8";cx.font="600 14px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="left";
+ cx.fillText(W<700?"Drag anywhere to aim your white puck.":"Hit a puck with your white puck to buy it. Same colours combine; one bought this shot takes its match free.",14,24);
+ cx.save();cx.fillStyle="rgba(180,190,200,.45)";cx.font="600 11px ui-monospace,Menlo,Consolas,monospace";cx.fillText("shots "+shots+" · merges "+merges,14,H-8);cx.restore();   // moved to the bottom corner to make room for four shop buttons
+ cx.fillStyle="#f0c860";cx.font="700 24px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="left";cx.fillText("Gold "+gold+"   Round "+round+"/"+P.finalRound,14,78);
+ if(phase==="shop"){const o=ODDS[tiersOpen()-1],open=tiersOpen(),pw=(W-28-12)/3,MONO="ui-monospace,Menlo,Consolas,monospace";cx.save();   // tier bar: six tiers in two rows; each pill shows its number, its chance (or the round it opens) and which pucks it holds
+  const ICS=[[],["magnet","archer","splitter"],["shield","comeback","bomb","healer","bouncer"],["mage","anvil","vampire","spinner"],["chain","gravity","rally","phase"],["phoenix","titan","singularity"]],OPEN_R=[1,3,5,7,9,11];
+  for(let t=0;t<6;t++){const x=14+(t%3)*(pw+6),y=88+Math.floor(t/3)*28,h=24,on=t<open,col=TIER_COL[t];cx.globalAlpha=on?1:0.42;cx.fillStyle="rgba(7,6,13,.78)";cx.shadowColor=col;cx.shadowBlur=on?9:0;cx.strokeStyle=col;cx.lineWidth=on?2:1;cx.beginPath();cx.roundRect(x,y,pw,h,6);cx.fill();cx.stroke();cx.shadowBlur=0;
+   cx.fillStyle=col;cx.font="800 12px "+MONO;cx.textAlign="left";cx.fillText(String(t+1),x+7,y+h/2+4);
+   cx.fillStyle="#fff";cx.font="700 11px "+MONO;cx.fillText(on?o[t]+"%":"rd "+OPEN_R[t],x+19,y+h/2+4);
+   const ic=ICS[t];ic.forEach((kd,i)=>icon(kd,x+pw-8-(ic.length-1-i)*13,y+h/2,3.5,col));
+   if(t===0)[0,1,2].forEach(i=>{cx.fillStyle=nc(COLS[i]);cx.beginPath();cx.arc(x+pw-9-i*10,y+h/2,3.2,0,7);cx.fill()})}
+  cx.restore()}   // the tier bar
+ if(phase==="aim"){cx.fillStyle="#fff";cx.font="600 16px ui-monospace,Menlo,Consolas,monospace";cx.fillText(W<700?"Move your finger to steer. Your team releases itself.":"Move your cursor to steer. Your team releases itself, one puck at a time.",14,104)}
+ cx.restore();
+ if(phase==="aim"||(phase==="fight"&&autoRel)){const h=home();let dx=aimPt.x-h.x,dy=Math.min(aimPt.y-h.y,-30);const d=Math.hypot(dx,dy)||1,L=Math.min(d,330);cx.save();cx.strokeStyle="rgba(240,176,64,.55)";cx.lineWidth=2;cx.setLineDash([6,7]);cx.beginPath();cx.moveTo(h.x,h.y-20);cx.lineTo(h.x+dx/d*L,h.y+dy/d*L);cx.stroke();cx.setLineDash([]);cx.beginPath();cx.arc(h.x+dx/d*L,h.y+dy/d*L,5,0,7);cx.fillStyle="rgba(240,176,64,.8)";cx.fill();cx.restore()}   // aim line toward the cursor
+ shopBtns=[];if(phase==="shop"){const bw=66,bh=26,g=5;let bx=W-10-(bw*4+g*3);cx.font="700 11px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="center";
+  for(const[id,lab,on]of[["reroll","Roll "+P.rerollCost+"g",false],["freeze",freezeMode?"Tap one":"Freeze",freezeMode],["delete",deleteMode?"Tap one":"Del "+P.deleteCost+"g",deleteMode],["climb",tiersOpen()>=6?"Tier max":"Tier "+climbCost()+"g",tiersOpen()<6&&gold>=climbCost()]]){shopBtns.push({x:bx,y:34,w:bw,h:bh,id});
+   cx.fillStyle=on?"#9fe8ff":"rgba(255,255,255,.12)";cx.beginPath();cx.roundRect(bx,34,bw,bh,7);cx.fill();cx.fillStyle=on?"#10222a":"#d8d4ea";cx.fillText(lab,bx+bw/2,34+17);bx+=bw+g}cx.textAlign="left"}   // shop buttons: reroll and freeze
+ spdBtns=[];if(phase==="aim"||phase==="fight"){const vals=[[0.5,"0.5x"],[1,"1x"],[2,"2x"],["skip","Skip"]],bw=44,bh=26,g=6;let bx=W-10-(bw*4+g*3);cx.font="700 13px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="center";
+  for(const[v,lab]of vals){const on=v==="skip"?skipping:Math.abs(P.battleSpeed-v)<0.13;spdBtns.push({x:bx,y:34,w:bw,h:bh,v});
+   cx.fillStyle=on?"#f0b040":"rgba(255,255,255,.12)";cx.beginPath();cx.roundRect(bx,34,bw,bh,7);cx.fill();
+   cx.fillStyle=on?"#1b1828":"#d8d4ea";cx.fillText(lab,bx+bw/2,34+17);bx+=bw+g}cx.textAlign="left"}   // battle speed buttons (touch friendly; the slider is hidden on phones)
+ benchHits=[];if(bench.length&&phase==="shop"){let x=W-20;cx.save();cx.font="600 11px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="right";cx.fillStyle="#8fd9c8";cx.font="600 10px ui-monospace,Menlo,Consolas,monospace";cx.fillText("TEAM "+teamCount()+"/"+capNow()+" · tap: sell +1g · drag onto same colour: merge (max "+MAXSIZE+")",W-14,160);
+  for(const k of bench){const r=Math.min(18,9+units(k)*3),colr=nc(k.col);x-=r;benchHits.push({x,y:184,r,k});cx.shadowColor=colr;cx.shadowBlur=10;cx.beginPath();cx.arc(x,184,r,0,7);cx.fillStyle="#07060d";cx.fill();cx.globalAlpha=0.25;cx.fillStyle=colr;cx.fill();cx.globalAlpha=1;cx.lineWidth=2.5;cx.strokeStyle=colr;cx.stroke();cx.shadowBlur=0;
+   cx.fillStyle="#fff";cx.font="700 12px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="center";cx.fillText(units(k),x,188);x-=r+6}
+  if(benchDrag&&benchDrag.moved){const d=benchDrag;for(const h of benchHits){if(h.k!==d.k&&h.k.col===d.k.col&&units(h.k)+units(d.k)<=MAXSIZE){cx.beginPath();cx.arc(h.x,h.y,h.r+5,0,7);cx.lineWidth=2.5;cx.strokeStyle="#ffd24a";cx.shadowColor="#ffd24a";cx.shadowBlur=14;cx.stroke()}}
+   const colr=nc(d.k.col);cx.shadowColor=colr;cx.shadowBlur=16;cx.beginPath();cx.arc(d.x,d.y,18,0,7);cx.fillStyle="#07060d";cx.fill();cx.lineWidth=3;cx.strokeStyle=colr;cx.stroke();cx.shadowBlur=0;cx.fillStyle="#fff";cx.font="800 14px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="center";cx.fillText(units(d.k),d.x,d.y+5)}
+  cx.restore()}
+ cx.strokeStyle="#e8f6ff";cx.lineWidth=3;for(const a of arrows){const d=Math.hypot(a.vx,a.vy);cx.beginPath();cx.moveTo(a.x,a.y);cx.lineTo(a.x-a.vx/d*16,a.y-a.vy/d*16);cx.stroke()}
+ {const owned=HEROES.concat(UPS).filter(u=>up[u[0]]).map(u=>u[1]);if(owned.length&&phase!=="title"){cx.fillStyle="#8fe06a";cx.font="600 13px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="left";cx.fillText("Upgrades: "+owned.join(", "),14,H-LINE_H-10)}}
+
+ if(phase==="upgrade"){upT+=dt;cx.save();cx.fillStyle="rgba(7,6,13,.92)";cx.fillRect(0,0,W,H);   // neon upgrade screen: same look as the banners and shop
+  cx.textAlign="center";cx.shadowColor="#2bffcf";cx.shadowBlur=20;cx.fillStyle="#fff";let hs=26;cx.font="800 "+hs+"px "+MONO_F;try{cx.letterSpacing="5px"}catch(er){}
+  while(cx.measureText(offerTitle).width>W-40&&hs>14){hs-=2;cx.font="800 "+hs+"px "+MONO_F}
+  cx.fillText(offerTitle,W/2,H*0.17);try{cx.letterSpacing="0px"}catch(er){}cx.shadowBlur=0;cx.font="600 13px "+MONO_F;cx.fillStyle="#8fd9c8";cx.fillText(offerSub||("for the rest of the run  ·  round "+round+"/"+P.finalRound),W/2,H*0.17+24);
+  const narrow=W<600,cw=narrow?W-40:Math.min(260,(W-80)/3),ch=narrow?128:180,gap=narrow?14:20,x0=narrow?20:W/2-(cw*offer.length+gap*(offer.length-1))/2;cards=[];
+  offer.forEach((u,i)=>{const a=Math.max(0,Math.min(1,(upT-0.15-i*0.12)/0.28)),e3=1-Math.pow(1-a,3),x=(narrow?x0:x0+i*(cw+gap)),y=(narrow?H*0.27+i*(ch+gap):H*0.32)+(1-e3)*40,col=TIER_COL[i%3];
+   cards.push({x,y:narrow?H*0.27+i*(ch+gap):H*0.32,w:cw,h:ch,u});
+   const hov=aimPt.x>=x&&aimPt.x<=x+cw&&aimPt.y>=y&&aimPt.y<=y+ch;cx.globalAlpha=e3;
+   cx.shadowColor=col;cx.shadowBlur=hov?26:10;cx.fillStyle="rgba(10,9,22,.96)";cx.strokeStyle=col;cx.lineWidth=hov?3:2;cx.beginPath();cx.roundRect(x,y,cw,ch,10);cx.fill();cx.stroke();cx.shadowBlur=0;
+   if(hov){cx.globalAlpha=e3*0.12;cx.fillStyle=col;cx.fill();cx.globalAlpha=e3}
+   upIcon(u[0],x+46,y+ch/2,24,col);
+   cx.textAlign="left";cx.fillStyle="#fff";cx.font="800 17px "+MONO_F;cx.fillText(u[1].toUpperCase(),x+86,y+34);
+   cx.fillStyle="#b9c8d8";cx.font="500 13px "+MONO_F;const words=u[2].split(" ");let line="",ly=y+58;
+   for(const w of words){const t=line?line+" "+w:w;if(cx.measureText(t).width>cw-86-14){cx.fillText(line,x+86,ly);ly+=18;line=w}else line=t}cx.fillText(line,x+86,ly);cx.globalAlpha=1});
+  cx.restore()}
+ if(phase==="title"){cx.fillStyle="rgba(15,13,25,.82)";cx.fillRect(0,0,W,H);cx.textAlign="center";
+  const bob=Math.sin(performance.now()/400)*6;
+  cx.fillStyle="#fff";cx.font="800 "+Math.min(64,W/8.5)+"px ui-monospace,Menlo,Consolas,monospace";cx.fillText("Sling Battler",W/2,H*0.38+bob);
+  cx.fillStyle="#8c84b8";cx.font="500 16px ui-monospace,Menlo,Consolas,monospace";cx.fillText("working name",W/2,H*0.38+30);
+  if(lastRun){cx.fillStyle=lastRunWin?"#8fe06a":"#ff8a8a";wrapFill(lastRun,H*0.52,22,"700","ui-monospace,Menlo,Consolas,monospace",W-40)}
+  cx.fillStyle="#f0c860";cx.font="700 26px ui-monospace,Menlo,Consolas,monospace";cx.globalAlpha=0.6+0.4*Math.sin(performance.now()/300);cx.fillText("Click to play",W/2,H*0.64);cx.globalAlpha=1;cx.textAlign="left"}
+ if(bannerT>0){bannerT-=dt;cx.globalAlpha=Math.min(1,bannerT*2);cx.fillStyle="#fff";cx.shadowColor="#2bffcf";cx.shadowBlur=22;cx.textAlign="center";let fs=Math.min(44,W/11),lines;   // long banners wrap onto more lines and shrink to fit the board (they were cut off at the edges)
+  for(;;){cx.font="800 "+fs+"px ui-monospace,Menlo,Consolas,monospace";lines=[];let cur="";for(const w of String(banner).split(/\s+/)){const t=cur?cur+" "+w:w;if(cx.measureText(t).width>W-36&&cur){lines.push(cur);cur=w}else cur=t}if(cur)lines.push(cur);
+   if(fs<=18||lines.every(l=>cx.measureText(l).width<=W-36))break;fs-=2}
+  const lh=fs*1.18;lines.forEach((l,i)=>cx.fillText(l,W/2,H*0.45+(i-(lines.length-1)/2)*lh));cx.shadowBlur=0;cx.globalAlpha=1;cx.textAlign="left"}
+ if(phase==="result"&&tally.length){tallyT+=dt;const n=tally.length,per=Math.min(n,6),rows=Math.ceil(n/per),r=Math.min(26,(W-50)/(2*per+0.6)),gap=r*0.4,y0=H*0.54;
+  cx.save();cx.fillStyle="rgba(7,6,13,.72)";cx.fillRect(10,y0-r-34,W-20,rows*(2*r+22)+60);cx.strokeStyle="rgba(43,255,207,.35)";cx.lineWidth=1;cx.strokeRect(10,y0-r-34,W-20,rows*(2*r+22)+60);
+  cx.font="700 12px ui-monospace,Menlo,Consolas,monospace";cx.textAlign="center";cx.fillStyle="#7fe9d0";cx.fillText("SURVIVORS",W/2,y0-r-16);
+  let total=0,allDone=true;
+  tally.forEach((q,i)=>{const col=i%per,row=Math.floor(i/per),inRow=Math.min(per,n-row*per),x=W/2+(col-(inRow-1)/2)*(2*r+gap),y=y0+row*(2*r+22);
+   const a=tallyT-q.t0;if(a<0){allDone=false;return}
+   if(!q.chimed){q.chimed=true;if(ac){const f=330*Math.pow(2,(PENTA[i%6]+12*Math.floor(i/6))/12);tone("triangle",f,f,0.3,0.2);tone("sine",f*2,f*2,0.22,0.07,0.03)}}
+   const v=Math.min(q.hp,Math.floor(a*38));if(v<q.hp)allDone=false;total+=v;
+   const sc=a<0.18?0.6+0.4*(a/0.18):1,R=r*sc*(0.85+0.3*Math.min(1,q.hp/30)),colr=nc(q.col);
+   cx.save();cx.shadowColor=colr;cx.shadowBlur=16;cx.beginPath();cx.arc(x,y,R,0,7);cx.fillStyle="#07060d";cx.fill();cx.globalAlpha=0.22;cx.fillStyle=colr;cx.fill();cx.globalAlpha=1;cx.lineWidth=3;cx.strokeStyle=colr;cx.stroke();cx.restore();
+   cx.fillStyle="#fff";cx.font="800 "+Math.round(R*0.9)+"px ui-monospace,Menlo,Consolas,monospace";cx.fillText(String(v),x,y+R*0.32);
+   if(q.kind)icon(q.kind,x,y-R*0.5,Math.max(4,R*0.2),colr)});
+  const ty=y0+rows*(2*r+22)+4;cx.font="800 15px ui-monospace,Menlo,Consolas,monospace";cx.fillStyle="#ffd24a";cx.fillText("TOTAL HEALTH  "+total,W/2,ty);
+  if(allDone&&!tallyDone){tallyDone=true;if(ac){const f=330;[0,4,7,12].forEach((st,k)=>tone("triangle",f*Math.pow(2,st/12),f*Math.pow(2,st/12),0.5,0.14,k*0.07))}}
+  cx.restore()}
+ if(phase==="result"&&recap.length){cx.save();cx.shadowColor="#0d0b14";cx.shadowBlur=6;cx.textAlign="center";cx.fillStyle="#e6e2f6";cx.font="600 15px ui-monospace,Menlo,Consolas,monospace";recap.forEach((l,i)=>cx.fillText(l,W/2,H*0.45+64+i*24));cx.restore()}
+ if(phase==="shop"&&!grab&&!benchDrag&&hoverPt.x>-900){
+  let tk=pucks.find(k=>!k.striker&&!k.enemy&&!k.ent&&Math.hypot(k.x-hoverPt.x,k.y-hoverPt.y)<=k.r+4),team=false,ax=0,ay=0,ar=0;
+  if(tk){ax=tk.x;ay=tk.y;ar=tk.r;team=!!tk.owned}else{const h=benchHits.find(h=>Math.hypot(hoverPt.x-h.x,hoverPt.y-h.y)<=h.r+4);if(h){tk=h.k;team=true;ax=h.x;ay=h.y;ar=h.r}}
+  if(tk){const kd=kindOf(tk)||"plain",info=KIND_INFO[kd]||[kd,""],tr=tierOf(tk),col=TIER_COL[tr-1],sz=units(tk),hp=Math.round((tk.size0||sz)*hpPer(tk));
+   const F="ui-monospace,Menlo,Consolas,monospace",pw=216;cx.save();cx.font="500 12px "+F;const words=info[1].split(" ");let lines=[],cur="";for(const w of words){const t=cur?cur+" "+w:w;if(cx.measureText(t).width>pw-20&&cur){lines.push(cur);cur=w}else cur=t}if(cur)lines.push(cur);
+   const ph=58+lines.length*16;let px=ax+ar+12;if(px+pw>W-6)px=ax-ar-12-pw;px=Math.max(6,Math.min(W-pw-6,px));let py=Math.max(6,Math.min(H-LINE_H-ph,ay-ph/2));
+   cx.shadowColor=col;cx.shadowBlur=14;cx.fillStyle="rgba(7,6,13,.94)";cx.strokeStyle=col;cx.lineWidth=2;cx.beginPath();cx.roundRect(px,py,pw,ph,8);cx.fill();cx.stroke();cx.shadowBlur=0;
+   cx.textAlign="left";cx.fillStyle="#fff";cx.font="800 14px "+F;cx.fillText(info[0].toUpperCase(),px+10,py+20);
+   cx.fillStyle=col;cx.font="700 11px "+F;cx.fillText("TIER "+tr,px+pw-54,py+20);
+   cx.fillStyle="#b9d6d0";cx.font="600 12px "+F;cx.fillText("Health "+hp+"   Size "+sz+(team?"   (your team)":"   Cost "+cost(tk)+"g"),px+10,py+39);
+   cx.fillStyle="#d8e2ea";cx.font="500 12px "+F;lines.forEach((l,i)=>cx.fillText(l,px+10,py+58+i*16-4));cx.restore()}}
+ if(phase==="fight"&&P.stormStart){const left=P.stormStart-stormT,lvl=1+Math.floor(Math.max(0,stormT-P.stormStart)/10);cx.save();cx.textAlign="center";cx.font="800 12px ui-monospace,Menlo,Consolas,monospace";
+  if(left>0){if(left<10){cx.fillStyle="#ff8a8a";cx.fillText("STORM IN "+Math.ceil(left),W/2,14)}}
+  else{const pulse=0.5+0.5*Math.sin(performance.now()/160);cx.strokeStyle="rgba(255,61,90,"+(0.25+0.3*pulse)+")";cx.shadowColor="#ff3d5a";cx.shadowBlur=22;cx.lineWidth=6;cx.strokeRect(3,3,W-6,H-6);cx.shadowBlur=0;cx.fillStyle="#ff3d5a";cx.fillText("STORM  -"+lvl+" every second",W/2,14)}cx.restore()}
+ if(tb){tb.t+=dt;const T=tb.t,D=1.8;
+  if(T>D)tb=null;else{const al=T<0.12?T/0.12:(T>D-0.4?(D-T)/0.4:1),e=Math.min(1,T/0.38),sc=0.4+0.6*(1-Math.pow(1-e,3))+0.14*Math.sin(e*Math.PI);
+   cx.save();cx.translate(W/2,H*0.38);cx.globalAlpha=Math.max(0,al);
+   cx.globalCompositeOperation="lighter";for(let i=0;i<14;i++){const an=i/14*6.283+T*0.45;cx.strokeStyle="rgba(255,210,74,"+(0.1+0.07*Math.sin(T*6+i))+")";cx.lineWidth=13;cx.beginPath();cx.moveTo(Math.cos(an)*40,Math.sin(an)*40);cx.lineTo(Math.cos(an)*W*0.62,Math.sin(an)*W*0.62);cx.stroke()}
+   cx.globalCompositeOperation="source-over";cx.scale(sc,sc);
+   cx.fillStyle="rgba(7,6,13,.86)";cx.beginPath();cx.roundRect(-150,-58,300,116,14);cx.fill();cx.shadowColor="#ffd24a";cx.shadowBlur=28;cx.strokeStyle="#ffd24a";cx.lineWidth=3;cx.stroke();cx.shadowBlur=0;
+   for(let p=0;p<6;p++){cx.fillStyle=p<tb.level?TIER_COL[p]:"rgba(255,210,74,.22)";cx.shadowColor=TIER_COL[p];cx.shadowBlur=p<tb.level?10:0;cx.beginPath();cx.arc((p-2.5)*22,-36,6,0,7);cx.fill()}
+   cx.shadowColor="#ffd24a";cx.shadowBlur=22;cx.textAlign="center";cx.fillStyle="#fff";cx.font="800 40px ui-monospace,Menlo,Consolas,monospace";try{cx.letterSpacing="4px"}catch(er){}cx.fillText("TIER "+tb.level,0,12);try{cx.letterSpacing="0px"}catch(er){}
+   cx.shadowBlur=8;cx.font="700 13px ui-monospace,Menlo,Consolas,monospace";cx.fillStyle="#ffd24a";cx.fillText("NEW PUCKS CAN APPEAR",0,38);
+   cx.restore()}}
+ if(pb){pb.t+=dt;const T=pb.t,A=0.3,Hd=1.15,O=0.32;
+  if(T>A+Hd+O)pb=null;else{const e3=x=>1-Math.pow(1-x,3);let off=0;if(T<A)off=-(1-e3(T/A))*W;else if(T>A+Hd){const q=(T-A-Hd)/O;off=q*q*W}
+   const y=H*0.4,h=88;cx.save();cx.translate(off,0);cx.fillStyle="rgba(7,6,13,.88)";cx.fillRect(0,y-h/2,W,h);
+   cx.shadowColor=pb.col;cx.shadowBlur=18;cx.fillStyle=pb.col;cx.fillRect(0,y-h/2,W,3);cx.fillRect(0,y+h/2-3,W,3);cx.shadowBlur=0;
+   const sx=((T*1.3)%1.5-0.25)*W,g=cx.createLinearGradient(sx-70,0,sx+70,0);g.addColorStop(0,"rgba(255,255,255,0)");g.addColorStop(.5,"rgba(255,255,255,.2)");g.addColorStop(1,"rgba(255,255,255,0)");cx.fillStyle=g;cx.fillRect(0,y-h/2,W,h);
+   cx.textAlign="center";cx.shadowColor=pb.col;cx.shadowBlur=24;cx.fillStyle="#fff";let fs=38;cx.font="800 "+fs+"px ui-monospace,Menlo,Consolas,monospace";try{cx.letterSpacing="5px"}catch(er){}
+   while(cx.measureText(pb.text).width>W-36&&fs>16){fs-=2;cx.font="800 "+fs+"px ui-monospace,Menlo,Consolas,monospace"}
+   cx.fillText(pb.text,W/2,y+(pb.sub?0:12));try{cx.letterSpacing="0px"}catch(er){}
+   if(pb.sub){cx.shadowBlur=8;cx.font="600 13px ui-monospace,Menlo,Consolas,monospace";cx.fillStyle=pb.col;cx.fillText(pb.sub,W/2,y+27)}
+   cx.restore()}}
+ for(const b of bolts){b.t+=dt;cx.save();cx.globalCompositeOperation="lighter";cx.globalAlpha=Math.max(0,1-b.t/0.18);cx.strokeStyle="#7fc4ff";cx.shadowColor="#4da6ff";cx.shadowBlur=14;cx.lineWidth=3;cx.beginPath();cx.moveTo(b.x1,b.y1);const n=5;for(let i=1;i<n;i++){const t=i/n;cx.lineTo(b.x1+(b.x2-b.x1)*t+(Math.random()-.5)*16,b.y1+(b.y2-b.y1)*t+(Math.random()-.5)*16)}cx.lineTo(b.x2,b.y2);cx.stroke();cx.restore()}bolts=bolts.filter(b=>b.t<0.18);
+ for(const q of sparks){q.t+=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vx*=0.93;q.vy*=0.93;cx.globalCompositeOperation="lighter";cx.globalAlpha=Math.max(0,1-q.t/0.45);cx.fillStyle=q.col;cx.shadowColor=q.col;cx.shadowBlur=8;cx.beginPath();cx.arc(q.x,q.y,3.5*(1-q.t/0.6),0,7);cx.fill();cx.shadowBlur=0;cx.globalCompositeOperation="source-over"}cx.globalAlpha=1;sparks=sparks.filter(q=>q.t<0.45);
+ for(const f of floats){f.t+=dt;cx.globalAlpha=Math.max(0,1-f.t/0.9);cx.fillStyle=f.col;cx.font="800 21px ui-monospace,Menlo,Consolas,monospace";cx.shadowColor="#0d0b14";cx.shadowBlur=5;cx.textAlign="center";
+  cx.fillText(f.txt,f.x,f.y-f.t*40);cx.shadowBlur=0;cx.globalAlpha=1;cx.textAlign="left"}
+ floats=floats.filter(f=>f.t<0.9);
+ cx.textAlign="left";cx.restore()}
+
+function jumpToBoss(){audioOn();restart();round=Math.max(1,P.finalRound-1);pucks=pucks.filter(k=>!k.striker);   // nextRound puts your white puck back itself
+ roster=[[3,6],[4,6],[5,5],[6,5],[3,4],[1,4]].map(([c,u])=>({col:COLS[c],size0:u}));   // magnet 6, archer 6, shield 5, comeback 5, magnet 4, plain 4
+ nextRound();gold=0;startBattle()}
+fit();restart();phase="title";
+window.__sling={draw:()=>draw(0.016),tip:()=>{const k=shopPucks()[0];k.col=COLS[11];hoverPt={x:k.x,y:k.y}},reroll,climb,mergeTeam,boss:()=>jumpToBoss(),upgradeTest:()=>{round=3;nextRound()},arrows:()=>arrows.length,own:n=>{shopPucks().slice(0,n).forEach(k=>k.owned=true)},startBattle,fire:(dx,dy)=>fire({dx,dy,L:Math.hypot(dx,dy)}),phase:()=>phase,info:()=>pucks.map(k=>(k.enemy?"E":k.owned?"Y":k.striker?"W":"S")+(k.hp??"")).join(" ")+" | "+phase+" "+banner};   // test hook
+if(location.hash==="#uptest"){window.__sling.upgradeTest()}
+if(location.hash==="#climb-log"){phase="shop";gold=30;setTimeout(()=>{const out=[];for(let i=0;i<5;i++){out.push("lvl "+tiersOpen()+" cost "+(tiersOpen()<4?climbCost():"-")+" gold "+gold+" odds "+ODDS[tiersOpen()-1].join("/"));window.__sling.climb()}console.log("CL "+out.join(" | "))},400)}
+if(location.hash==="#mm-log"){phase="shop";up.matchmaker=true;setTimeout(()=>{const mk=u=>({x:0,y:0,vx:0,vy:0,scale:Math.sqrt(u),r:P.size*Math.sqrt(u),col:COLS[1],hit:0,owned:true,bought:-1,size0:u});bench=[mk(1),mk(1)];const g0=gold;window.__sling.mergeTeam(bench[0],bench[1]);console.log("MM gold "+g0+" -> "+gold)},300)}
+if(location.hash==="#merge-log"){phase="shop";setTimeout(()=>{const mk=u=>({x:0,y:0,vx:0,vy:0,scale:Math.sqrt(u),r:P.size*Math.sqrt(u),col:COLS[1],hit:0,owned:true,bought:-1,size0:u});bench=[mk(1),mk(1),mk(3)];const a=bench[0];window.__sling.mergeTeam(a,bench[1]);console.log("MG after 1+1 -> units "+units(a)+" bench "+bench.length+" fit3 "+(units(a)+units(bench[1])<=4)+" (2+3 allowed? "+(units(a)+units(bench[1])<=MAXSIZE)+")")},300)}
+if(location.hash==="#tip-log"){phase="shop";setTimeout(()=>{for(const k of pucks)if(k.ent){k.y=k.ent.ty;k.vis=1;delete k.ent;k.pin=false}window.__sling.tip();window.__sling.draw();window.__sling.draw();console.log("TIP drawn ok hover "+Math.round(hoverPt.x)+","+Math.round(hoverPt.y))},500)}
+if(location.hash==="#hero-log"){setTimeout(()=>{const R=cv.getBoundingClientRect(),fire=(wx,wy)=>cv.dispatchEvent(new PointerEvent("pointerdown",{clientX:R.left+VX+wx*VS,clientY:R.top+VY+wy*VS,bubbles:true,pointerId:1}));
+ fire(100,100);const ph1=phase;window.__sling.draw();window.__sling.draw();const c=cards[0];const nm=c&&c.u[1];fire(c.x+20,c.y+20);console.log("HERO phase after title "+ph1+" offer "+offer.length+" picked "+nm+" -> phase "+phase+" gold "+gold+" up "+JSON.stringify(up)+" level "+tiersOpen())},400)}
+if(location.hash==="#rr-log"){phase="shop";setTimeout(()=>{console.log("RR before gold "+gold+" "+shopPucks().map(k=>k.col).join(","));const f=shopPucks()[0];f.frozen=true;const keep=f.col;window.__sling.reroll();console.log("RR after gold "+gold+" "+shopPucks().map(k=>k.col).join(",")+" frozenKept "+shopPucks().some(k=>k.frozen&&k.col===keep)+" count "+shopPucks().length)},500)}
+if(location.hash.startsWith("#boss")){jumpToBoss();if(location.hash==="#boss-log")setInterval(()=>console.log("B "+window.__sling.info()+" round "+round),700)}
+if(location.hash.startsWith("#autotest")){const S=window.__sling;if(location.hash.includes("storm"))P.stormStart=3;if(location.hash.includes("boss"))P.finalRound=1;if(location.hash.includes("units")){shopPucks().forEach((k,i)=>k.col=COLS[(location.hash.match(/allkinds(\d+)/)?7+((i+ +location.hash.match(/allkinds(\d+)/)[1])%15):(location.hash.includes("splitters")?7:3+i%2))]);P.unitChance=1}S.own(location.hash.includes("allkinds")?7:3);S.startBattle();if(!location.hash.includes("auto"))setTimeout(()=>S.fire(0,-150),1200);setInterval(()=>console.log("T "+S.info()+" arrows "+S.arrows()+" kinds "+pucks.map(kindOf).filter(Boolean).join(",")),500)}
+// --- CRT look: the game canvas is drawn through a WebGL pass (curve, scanlines, bloom, colour split, vignette, grain)
+let crtAmt=0.4;try{const v=parseFloat(localStorage.getItem("crtAmt"));if(v>=0&&v<=1)crtAmt=v}catch(e){}   // CRT strength: press C to cycle off / light / medium / full (default light, text stays readable)
+addEventListener("keydown",e=>{if((e.key||"").toLowerCase()==="c"&&!e.ctrlKey&&!e.metaKey&&!e.altKey){const L=[0,0.2,0.4,0.7,1],i=L.findIndex(x=>Math.abs(x-crtAmt)<0.01);crtAmt=L[(i+1)%L.length];try{localStorage.setItem("crtAmt",String(crtAmt))}catch(er){}fl(W/2,H*0.3,"CRT "+(crtAmt===0?"off":Math.round(crtAmt*100)+"%"),"#2bffcf")}});
+const gl_cv=document.getElementById("gl");let glx=null,glOK=false,glT=null,glU={};
+try{glx=gl_cv.getContext("webgl",{antialias:false,alpha:false});if(glx){
+ const vs="attribute vec2 p;varying vec2 uv;void main(){uv=p*.5+.5;gl_Position=vec4(p,0.,1.);}";
+ const fs="precision mediump float;uniform sampler2D t;uniform vec2 res;uniform float time;uniform float kick;uniform float amt;varying vec2 uv;"+
+ "vec2 curve(vec2 u){u=u*2.-1.;u*=1.+dot(u,u)*.03*amt;return u*.5+.5;}"+
+ "vec3 samp(vec2 u){return texture2D(t,vec2(u.x,1.-u.y)).rgb;}"+
+ "void main(){vec2 u=curve(uv);if(u.x<0.||u.x>1.||u.y<0.||u.y>1.){gl_FragColor=vec4(0.,0.,0.,1.);return;}"+
+ "float ab=(.0012+kick*.006)*amt;vec3 c=vec3(samp(u+vec2(ab,0.)).r,samp(u).g,samp(u-vec2(ab,0.)).b);"+
+ "vec3 b=vec3(0.);float r=2.;for(int i=0;i<8;i++){float a=float(i)*.785398;b+=samp(u+vec2(cos(a),sin(a))*r/res);}b/=8.;"+
+ "vec3 b2=vec3(0.);r=4.5;for(int i=0;i<8;i++){float a=float(i)*.785398+.39;b2+=samp(u+vec2(cos(a),sin(a))*r/res);}b2/=8.;"+
+ "c+=(b*b*1.3+b2*b2*1.6)*amt;"+
+ "float sl=1.-.1*amt*(.5-.5*cos(u.y*res.y*3.14159));c*=sl;"+
+ "float v=smoothstep(1.05,.35,length((uv-.5)*vec2(1.,1.1)));c*=mix(1.-.4*amt,1.,v);"+
+ "c+=(fract(sin(dot(uv*(time+1.),vec2(12.9898,78.233)))*43758.5453)-.5)*.03*amt;"+
+ "gl_FragColor=vec4(c,1.);}";
+ const mk=(ty,src)=>{const sh=glx.createShader(ty);glx.shaderSource(sh,src);glx.compileShader(sh);if(!glx.getShaderParameter(sh,glx.COMPILE_STATUS))throw new Error(glx.getShaderInfoLog(sh));return sh};
+ const pr=glx.createProgram();glx.attachShader(pr,mk(glx.VERTEX_SHADER,vs));glx.attachShader(pr,mk(glx.FRAGMENT_SHADER,fs));glx.linkProgram(pr);if(!glx.getProgramParameter(pr,glx.LINK_STATUS))throw new Error("link");
+ glx.useProgram(pr);const bf=glx.createBuffer();glx.bindBuffer(glx.ARRAY_BUFFER,bf);glx.bufferData(glx.ARRAY_BUFFER,new Float32Array([-1,-1,1,-1,-1,1,1,1]),glx.STATIC_DRAW);
+ const lp=glx.getAttribLocation(pr,"p");glx.enableVertexAttribArray(lp);glx.vertexAttribPointer(lp,2,glx.FLOAT,false,0,0);
+ glT=glx.createTexture();glx.bindTexture(glx.TEXTURE_2D,glT);glx.texParameteri(glx.TEXTURE_2D,glx.TEXTURE_MIN_FILTER,glx.LINEAR);glx.texParameteri(glx.TEXTURE_2D,glx.TEXTURE_MAG_FILTER,glx.LINEAR);glx.texParameteri(glx.TEXTURE_2D,glx.TEXTURE_WRAP_S,glx.CLAMP_TO_EDGE);glx.texParameteri(glx.TEXTURE_2D,glx.TEXTURE_WRAP_T,glx.CLAMP_TO_EDGE);
+ for(const n of["res","time","kick","amt"])glU[n]=glx.getUniformLocation(pr,n);
+ glOK=true;document.getElementById("c").style.opacity="0"}}catch(e){glOK=false;console.log("CRT shader off: "+e)}
+gl_cv.addEventListener("webglcontextlost",e=>{glOK=false;document.getElementById("c").style.opacity="1";gl_cv.style.display="none"});   // if the GPU drops the shader pass, fall back to the plain canvas
+function glFrame(){try{glFrame2()}catch(e){glOK=false;document.getElementById("c").style.opacity="1";gl_cv.style.display="none";console.log("CRT shader off: "+e)}}
+function glFrame2(){if(!glOK)return;if(gl_cv.width!==cv.width||gl_cv.height!==cv.height){gl_cv.width=cv.width;gl_cv.height=cv.height}
+ glx.viewport(0,0,gl_cv.width,gl_cv.height);glx.texImage2D(glx.TEXTURE_2D,0,glx.RGBA,glx.RGBA,glx.UNSIGNED_BYTE,cv);
+ glx.uniform2f(glU.res,gl_cv.width,gl_cv.height);glx.uniform1f(glU.time,performance.now()/1000%100);glx.uniform1f(glU.amt,crtAmt);glx.uniform1f(glU.kick,shakeT>0?Math.min(1,shakeA/10):0);glx.drawArrays(glx.TRIANGLE_STRIP,0,4)}
+let last=performance.now();
+function tick(dt){
+ if(phase==="aim"){aimT+=dt;if(aimT>=P.aimDelay)fire({dx:0,dy:-1,L:1,auto:true})}
+ musTick(dt);if(slowT>0)slowT-=dt;const spd=Math.max((phase==="fight"?P.battleSpeed:1)*(slowT>0?0.25:1),skipping&&phase==="fight"?6:0),n=Math.max(4,Math.round(4*spd));if(freezeT>0)freezeT-=dt;else for(let i=0;i<n;i++)step(dt*spd/n);   // battle speed slows or speeds only the fight; more sub-steps when faster so pucks never skip through each other
+ if(phase==="shop"&&!grab&&allStill()&&(forceBattle||gold<P.shotCost&&!(up.thrifty&&!freeUsed))){forceBattle=false;startBattle()}
+ if(phase==="shop"&&turn>roundTurn0&&allStill()&&!grab){const sp=shopPucks();const cheapest=sp.length?Math.min(...sp.map(cost)):Infinity;if(gold<cheapest+P.shotCost)startBattle()}
+ if(phase==="fight"){const mine=pucks.filter(k=>k.owned&&!k.enemy),foes=pucks.filter(k=>k.enemy);
+  const allOut=queue.every(k=>!k.pin);
+  if((allOut&&!mine.length)||!foes.length)endBattle(mine.length?true:false);
+  else if(allOut){if(!pulling){if(pucks.every(k=>k.pin||Math.hypot(k.vx,k.vy)<P.pullSpeed)){pulling=true;pullT=0;banner=""}}
+  else{pullT+=dt*spd;if(pullT>15){const a=mine.reduce((s,k)=>s+k.hp,0),b=foes.reduce((s,k)=>s+k.hp,0);endBattle(a>b?true:(a<b?false:null))}}}}
+ if(phase==="result"){resultT+=dt;if(resultT>Math.max(lostWin===false?5:(round>=P.finalRound&&lostWin===true?4:2.2),tally.length?Math.min(9,tally.length*0.32+2.4):0)){if(lostWin===false)toTitle("Lost in round "+round);else if(round>=P.finalRound&&lostWin===true)toTitle("You beat the boss! Run complete in "+round+" rounds",true);else nextRound()}}
+ }
+function loop(t){let dt=Math.min(0.05,(t-last)/1000);last=t;if(!window.__simRunning){tick(dt);draw(dt);glFrame()}requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+
+// --- fast simulation for balance checks (#sim): a simple bot plays whole runs with no drawing
+function simRuns(N){const out=[];const oldPlay=window.__noSound;window.__simRunning=true;
+ for(let r=0;r<N;r++){restart();{const hh=HEROES[Math.floor(Math.random()*HEROES.length)];up[hh[0]]=true;applyPerk(hh[0])}const log=[];let guard=0,lastPhase="",cur=null,maxRound=1;
+  while(guard++<200000){
+   if(phase==="title")break;
+   if(phase==="upgrade"){const c=offer[Math.floor(Math.random()*offer.length)];up[c[0]]=true;applyPerk(c[0]);if(c[0]==="big")striker.r=P.strikerSize*1.35;phase="shop";continue}
+   maxRound=Math.max(maxRound,round);
+   if(phase==="shop"&&allStill()&&!striker.back){   // bot shot: aim at a random affordable shop puck (updated for the cap, merging and Tier up)
+    if(tiersOpen()<6&&gold>=climbCost()+4&&Math.random()<0.5)climb();
+    for(let i=0;i<bench.length;i++)for(let j=i+1;j<bench.length;j++)if(bench[i]&&bench[j]&&bench[i].col===bench[j].col&&units(bench[i])+units(bench[j])<=MAXSIZE){mergeTeam(bench[i],bench[j]);i=-1;break}
+    const atCap=teamCount()>=capNow();const sp=shopPucks().filter(k=>cost(k)<=gold-P.shotCost&&(!atCap||teamMatch(k)));const shotNow=(up.thrifty&&!freeUsed)?0:P.shotCost;
+    if(sp.length&&gold>=shotNow+Math.min(...sp.map(cost))){const t=sp[Math.floor(Math.random()*sp.length)];
+     const dx=t.x-striker.x,dy=t.y-striker.y,d=Math.hypot(dx,dy),err=(Math.random()-0.5)*0.25,a=Math.atan2(dy,dx)+err,sp2=Math.min(maxPull(),60+d*0.5)*P.power;
+     if(up.thrifty&&!freeUsed)freeUsed=true;gold-=shotNow;striker.vx=Math.cos(a)*sp2;striker.vy=Math.sin(a)*sp2;shots++;turn++}else startBattle()}   // the bot ends the shop when it cannot buy anything (the game has no Start battle button yet)
+   if(phase==="aim"){cur={round,team:queue.length,teamSize:queue.reduce((s,k)=>s+units(k),0),teamHp:queue.reduce((s,k)=>s+k.hp,0),
+     kinds:queue.map(k=>kindOf(k)||"plain").join(","),foes:pucks.filter(k=>k.enemy).length,foeSize:pucks.filter(k=>k.enemy).reduce((s,k)=>s+k.size0,0),
+     foeHp:pucks.filter(k=>k.enemy).reduce((s,k)=>s+k.hp,0),gold};
+    const foes=pucks.filter(k=>k.enemy),cxm=foes.reduce((s,k)=>s+k.x,0)/foes.length,cym=foes.reduce((s,k)=>s+k.y,0)/foes.length,h=home();
+    aimPt={x:cxm,y:cym};fire({dx:0,dy:-1,L:1,auto:true});}
+   if(phase==="result"&&(!cur||cur.round!==round)){cur={round,team:0,teamSize:0,gold,result:"loss(no team)",done:true};log.push(cur)}
+   if(phase==="result"&&cur&&!cur.done){cur.done=true;cur.result=lostWin===true?"win":lostWin===false?"loss":"draw";
+    cur.left=pucks.filter(k=>k.owned&&!k.enemy).length;cur.foesLeft=pucks.filter(k=>k.enemy).length;log.push(cur);resultT=99}
+   tick(1/60);
+   if(phase==="title"||round>15)break}
+  out.push({rounds:maxRound,log})}
+ window.__simRunning=false;return out}
+window.__simRuns=simRuns;
+if(location.hash.startsWith("#sim")){const gm=location.hash.match(/grow=([\d.]+)/);if(gm)P.enemyGrow=+gm[1];const am=location.hash.match(/accel=([\d.]+)/);if(am)P.enemyAccel=+am[1];setTimeout(()=>{const rm=location.hash.match(/runs=(\d+)/),res=simRuns(rm?+rm[1]:100);const pre=document.createElement("pre");pre.id="simout";pre.textContent=JSON.stringify(res);document.body.appendChild(pre)},300)}
+
+// --- live reload when the file changes (only when served by serve.py)
+}
+</script></body></html>
