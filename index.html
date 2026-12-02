@@ -159,7 +159,7 @@ function icon(kind,x,y,s,col){cx.save();cx.strokeStyle=col;cx.fillStyle=col;cx.l
  else{cx.fillText(kind.slice(0,1).toUpperCase(),x,y+s*0.4)}
  cx.restore()}
 function hpPer(k){const t=kindOf(k);return t==="archer"?Math.max(1,P.hpMult-1):(t==="magnet"?P.hpMult+P.magnetHp:(t==="anvil"?P.hpMult+2:P.hpMult))}
-let howto=false,howBtn=null,qBtn=null,grabPid=null,skipping=false,stormT=0,stormAcc=0,offerTitle="CHOOSE AN UPGRADE",offerSub="",hoverPt={x:-999,y:-999},benchDrag=null,deleteMode=false,tb=null,shopLevel=0,upT=0,shopSub="",pb=null,tally=[],tallyT=0,tallyDone=false,heldCols=[],freezeMode=false,shopBtns=[],sparks=[],slowT=0,rec=null,recap=[],aimPt={x:210,y:0},aimT=0,autoRel=false,arrows=[],benchHits=[],spdBtns=[],shakeT=0,shakeA=0,freezeT=0;
+let grabPid=null,skipping=false,stormT=0,stormAcc=0,offerTitle="CHOOSE AN UPGRADE",offerSub="",hoverPt={x:-999,y:-999},benchDrag=null,deleteMode=false,tb=null,shopLevel=0,upT=0,shopSub="",pb=null,tally=[],tallyT=0,tallyDone=false,heldCols=[],freezeMode=false,shopBtns=[],sparks=[],slowT=0,rec=null,recap=[],aimPt={x:210,y:0},aimT=0,autoRel=false,arrows=[],benchHits=[],spdBtns=[],shakeT=0,shakeA=0,freezeT=0;
 let pucks=[],pops=[],floats=[],striker=null,shots=0,merges=0,gold=0,turn=0;
 const HEROES=[["hero_banker","Banker","Start with +3 gold and earn +1 extra gold every round."],["hero_sharp","Sharpshooter","Your first shot each round is free, and your aim line shows where you'll bounce."],["hero_collector","Collector","Your team can hold 2 more pucks."],["hero_brawler","Brawler","Every puck of yours starts each fight with +2 health."],["hero_scout","Scout","The shop starts with tier 2 already open."]];
 function capNow(){return P.teamCap+(up.hero_collector?2:0)}
@@ -335,8 +335,6 @@ cv.addEventListener("pointerdown",e=>{hoverPt=pos(e);audioOn();if(e.button===2){
  if(phase==="upgrade"){for(const c of cards){if(p.x>c.x&&p.x<c.x+c.w&&p.y>c.y&&p.y<c.y+c.h){up[c.u[0]]=true;applyPerk(c.u[0]);if(c.u[0]==="big")striker.r=P.strikerSize*1.35;
    phase="shop";banner="";fl(W/2,H*0.3,c.u[1]+"!","#2bffcf");phaseBanner("SHOP PHASE",shopSub,"#2bffcf");play("merge",1)}}return}
 
- if(howto){howto=false;return}   // any tap closes the how-to screen
- {const inB=b=>b&&p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h;if(phase==="title"&&inB(howBtn)){howto=true;play("grab",0.6);return}if(phase!=="title"&&inB(qBtn)){howto=true;play("grab",0.6);return}}
  if(phase==="result"&&resultT>0.5){resultT=99;return}   // tap to skip the result screen
  if(phase==="title"){restart();const hp=HEROES.slice();offer=[];while(offer.length<3&&hp.length)offer.push(hp.splice(Math.floor(Math.random()*hp.length),1)[0]);offerTitle="CHOOSE YOUR HERO";offerSub="for this run";shopSub="Round 1/"+P.finalRound;phase="upgrade";upT=0;banner="";play("popIn",1);return}
  if(phase==="aim"||phase==="fight"){for(const b of spdBtns){if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h){if(b.v==="skip"){skipping=true;play("swoosh",0.5);return}P.battleSpeed=b.v;document.getElementById("s_battleSpeed").value=b.v;showNums();play("grab",0.5);return}}}   // speed buttons
@@ -592,8 +590,7 @@ function draw(dt){cx.setTransform(1,0,0,1,0,0);cx.fillStyle="#0d0b14";cx.fillRec
   cx.fillStyle="#fff";cx.font="800 "+Math.min(64,W/8.5)+"px ui-monospace,Menlo,Consolas,monospace";cx.fillText("Sling Battler",W/2,H*0.38+bob);
   cx.fillStyle="#8c84b8";cx.font="500 16px ui-monospace,Menlo,Consolas,monospace";cx.fillText("working name",W/2,H*0.38+30);
   if(lastRun){cx.fillStyle=lastRunWin?"#8fe06a":"#ff8a8a";wrapFill(lastRun,H*0.52,22,"700","ui-monospace,Menlo,Consolas,monospace",W-40)}
-  cx.fillStyle="#f0c860";cx.font="700 26px ui-monospace,Menlo,Consolas,monospace";cx.globalAlpha=0.6+0.4*Math.sin(performance.now()/300);cx.fillText("Click to play",W/2,H*0.64);cx.globalAlpha=1;
-  howBtn={x:W/2-95,y:H*0.72,w:190,h:38};cx.save();cx.shadowColor="#2bffcf";cx.shadowBlur=12;cx.strokeStyle="#2bffcf";cx.lineWidth=2;cx.fillStyle="rgba(7,6,13,.75)";cx.beginPath();cx.roundRect(howBtn.x,howBtn.y,howBtn.w,howBtn.h,10);cx.fill();cx.stroke();cx.shadowBlur=0;cx.fillStyle="#fff";cx.font="700 15px ui-monospace,Menlo,Consolas,monospace";cx.fillText("HOW TO PLAY",W/2,howBtn.y+25);cx.restore();cx.textAlign="left"}
+  cx.fillStyle="#f0c860";cx.font="700 26px ui-monospace,Menlo,Consolas,monospace";cx.globalAlpha=0.6+0.4*Math.sin(performance.now()/300);cx.fillText("Click to play",W/2,H*0.64);cx.globalAlpha=1;cx.textAlign="left"}
  if(bannerT>0){bannerT-=dt;cx.globalAlpha=Math.min(1,bannerT*2);cx.fillStyle="#fff";cx.shadowColor="#2bffcf";cx.shadowBlur=22;cx.textAlign="center";let fs=Math.min(44,W/11),lines;   // long banners wrap onto more lines and shrink to fit the board (they were cut off at the edges)
   for(;;){cx.font="800 "+fs+"px ui-monospace,Menlo,Consolas,monospace";lines=[];let cur="";for(const w of String(banner).split(/\s+/)){const t=cur?cur+" "+w:w;if(cx.measureText(t).width>W-36&&cur){lines.push(cur);cur=w}else cur=t}if(cur)lines.push(cur);
    if(fs<=18||lines.every(l=>cx.measureText(l).width<=W-36))break;fs-=2}
@@ -659,7 +656,7 @@ function jumpToBoss(){audioOn();restart();round=Math.max(1,P.finalRound-1);pucks
  roster=[[3,6],[4,6],[5,5],[6,5],[3,4],[1,4]].map(([c,u])=>({col:COLS[c],size0:u}));   // magnet 6, archer 6, shield 5, comeback 5, magnet 4, plain 4
  nextRound();gold=0;startBattle()}
 fit();restart();phase="title";
-window.__sling={draw:()=>draw(0.016),drawHow:()=>drawHow(),tip:()=>{const k=shopPucks()[0];k.col=COLS[11];hoverPt={x:k.x,y:k.y}},reroll,climb,mergeTeam,boss:()=>jumpToBoss(),upgradeTest:()=>{round=3;nextRound()},arrows:()=>arrows.length,own:n=>{shopPucks().slice(0,n).forEach(k=>k.owned=true)},startBattle,fire:(dx,dy)=>fire({dx,dy,L:Math.hypot(dx,dy)}),phase:()=>phase,info:()=>pucks.map(k=>(k.enemy?"E":k.owned?"Y":k.striker?"W":"S")+(k.hp??"")).join(" ")+" | "+phase+" "+banner};   // test hook
+window.__sling={draw:()=>draw(0.016),tip:()=>{const k=shopPucks()[0];k.col=COLS[11];hoverPt={x:k.x,y:k.y}},reroll,climb,mergeTeam,boss:()=>jumpToBoss(),upgradeTest:()=>{round=3;nextRound()},arrows:()=>arrows.length,own:n=>{shopPucks().slice(0,n).forEach(k=>k.owned=true)},startBattle,fire:(dx,dy)=>fire({dx,dy,L:Math.hypot(dx,dy)}),phase:()=>phase,info:()=>pucks.map(k=>(k.enemy?"E":k.owned?"Y":k.striker?"W":"S")+(k.hp??"")).join(" ")+" | "+phase+" "+banner};   // test hook
 if(location.hash==="#uptest"){window.__sling.upgradeTest()}
 if(location.hash==="#climb-log"){phase="shop";gold=30;setTimeout(()=>{const out=[];for(let i=0;i<5;i++){out.push("lvl "+tiersOpen()+" cost "+(tiersOpen()<4?climbCost():"-")+" gold "+gold+" odds "+ODDS[tiersOpen()-1].join("/"));window.__sling.climb()}console.log("CL "+out.join(" | "))},400)}
 if(location.hash==="#mm-log"){phase="shop";up.matchmaker=true;setTimeout(()=>{const mk=u=>({x:0,y:0,vx:0,vy:0,scale:Math.sqrt(u),r:P.size*Math.sqrt(u),col:COLS[1],hit:0,owned:true,bought:-1,size0:u});bench=[mk(1),mk(1)];const g0=gold;window.__sling.mergeTeam(bench[0],bench[1]);console.log("MM gold "+g0+" -> "+gold)},300)}
@@ -667,8 +664,6 @@ if(location.hash==="#merge-log"){phase="shop";setTimeout(()=>{const mk=u=>({x:0,
 if(location.hash==="#tip-log"){phase="shop";setTimeout(()=>{for(const k of pucks)if(k.ent){k.y=k.ent.ty;k.vis=1;delete k.ent;k.pin=false}window.__sling.tip();window.__sling.draw();window.__sling.draw();console.log("TIP drawn ok hover "+Math.round(hoverPt.x)+","+Math.round(hoverPt.y))},500)}
 if(location.hash==="#hero-log"){setTimeout(()=>{const R=cv.getBoundingClientRect(),fire=(wx,wy)=>cv.dispatchEvent(new PointerEvent("pointerdown",{clientX:R.left+VX+wx*VS,clientY:R.top+VY+wy*VS,bubbles:true,pointerId:1}));
  fire(100,100);const ph1=phase;window.__sling.draw();window.__sling.draw();const c=cards[0];const nm=c&&c.u[1];fire(c.x+20,c.y+20);console.log("HERO phase after title "+ph1+" offer "+offer.length+" picked "+nm+" -> phase "+phase+" gold "+gold+" up "+JSON.stringify(up)+" level "+tiersOpen())},400)}
-if(location.hash==="#how-log"){setTimeout(()=>{const R=cv.getBoundingClientRect(),ev=(wx,wy)=>cv.dispatchEvent(new PointerEvent("pointerdown",{clientX:R.left+VX+wx*VS,clientY:R.top+VY+wy*VS,bubbles:true,pointerId:1}));
- window.__sling.draw();window.__sling.drawHow();const b=howBtn;ev(b.x+10,b.y+10);const a=howto;window.__sling.draw();window.__sling.drawHow();ev(5,5);console.log("HOW btn "+!!b+" opened "+a+" closed "+!howto+" phase "+phase)},300)}
 if(location.hash==="#rr-log"){phase="shop";setTimeout(()=>{console.log("RR before gold "+gold+" "+shopPucks().map(k=>k.col).join(","));const f=shopPucks()[0];f.frozen=true;const keep=f.col;window.__sling.reroll();console.log("RR after gold "+gold+" "+shopPucks().map(k=>k.col).join(",")+" frozenKept "+shopPucks().some(k=>k.frozen&&k.col===keep)+" count "+shopPucks().length)},500)}
 if(location.hash.startsWith("#boss")){jumpToBoss();if(location.hash==="#boss-log")setInterval(()=>console.log("B "+window.__sling.info()+" round "+round),700)}
 if(location.hash.startsWith("#autotest")){const S=window.__sling;if(location.hash.includes("storm"))P.stormStart=3;if(location.hash.includes("boss"))P.finalRound=1;if(location.hash.includes("units")){shopPucks().forEach((k,i)=>k.col=COLS[(location.hash.match(/allkinds(\d+)/)?7+((i+ +location.hash.match(/allkinds(\d+)/)[1])%15):(location.hash.includes("splitters")?7:3+i%2))]);P.unitChance=1}S.own(location.hash.includes("allkinds")?7:3);S.startBattle();if(!location.hash.includes("auto"))setTimeout(()=>S.fire(0,-150),1200);setInterval(()=>console.log("T "+S.info()+" arrows "+S.arrows()+" kinds "+pucks.map(kindOf).filter(Boolean).join(",")),500)}
@@ -703,7 +698,7 @@ function glFrame2(){if(!glOK)return;if(gl_cv.width!==cv.width||gl_cv.height!==cv
  glx.viewport(0,0,gl_cv.width,gl_cv.height);glx.texImage2D(glx.TEXTURE_2D,0,glx.RGBA,glx.RGBA,glx.UNSIGNED_BYTE,cv);
  glx.uniform2f(glU.res,gl_cv.width,gl_cv.height);glx.uniform1f(glU.time,performance.now()/1000%100);glx.uniform1f(glU.amt,crtAmt);glx.uniform1f(glU.kick,shakeT>0?Math.min(1,shakeA/10):0);glx.drawArrays(glx.TRIANGLE_STRIP,0,4)}
 let last=performance.now();
-function tick(dt){if(howto)return;
+function tick(dt){
  if(phase==="aim"){aimT+=dt;if(aimT>=P.aimDelay)fire({dx:0,dy:-1,L:1,auto:true})}
  musTick(dt);if(slowT>0)slowT-=dt;const spd=Math.max((phase==="fight"?P.battleSpeed:1)*(slowT>0?0.25:1),skipping&&phase==="fight"?6:0),n=Math.max(4,Math.round(4*spd));if(freezeT>0)freezeT-=dt;else for(let i=0;i<n;i++)step(dt*spd/n);   // battle speed slows or speeds only the fight; more sub-steps when faster so pucks never skip through each other
  if(phase==="shop"&&!grab&&allStill()&&(forceBattle||gold<P.shotCost&&!(up.thrifty&&!freeUsed))){forceBattle=false;startBattle()}
@@ -715,23 +710,7 @@ function tick(dt){if(howto)return;
   else{pullT+=dt*spd;if(pullT>15){const a=mine.reduce((s,k)=>s+k.hp,0),b=foes.reduce((s,k)=>s+k.hp,0);endBattle(a>b?true:(a<b?false:null))}}}}
  if(phase==="result"){resultT+=dt;if(resultT>Math.max(lostWin===false?5:(round>=P.finalRound&&lostWin===true?4:2.2),tally.length?Math.min(9,tally.length*0.32+2.4):0)){if(lostWin===false)toTitle("Lost in round "+round);else if(round>=P.finalRound&&lostWin===true)toTitle("You beat the boss! Run complete in "+round+" rounds",true);else nextRound()}}
  }
-
-function drawHow(){const F="ui-monospace,Menlo,Consolas,monospace";
- qBtn=null;cx.setTransform(dpr*VS,0,0,dpr*VS,dpr*VX,dpr*VY);cx.save();cx.beginPath();cx.rect(-2,-2,W+4,H+4);cx.clip();   // how to play: a title button, a small ? in the game, and the overlay (her ask 2026-12-02)
- if(phase!=="title"&&!howto){qBtn={x:W-34,y:H-34,w:26,h:26};cx.shadowColor="#2bffcf";cx.shadowBlur=8;cx.strokeStyle="rgba(43,255,207,.8)";cx.lineWidth=2;cx.fillStyle="rgba(7,6,13,.8)";cx.beginPath();cx.arc(W-21,H-21,13,0,7);cx.fill();cx.stroke();cx.shadowBlur=0;cx.fillStyle="#fff";cx.font="800 15px "+F;cx.textAlign="center";cx.fillText("?",W-21,H-16)}
- if(howto){cx.fillStyle="rgba(7,6,13,.95)";cx.fillRect(0,0,W,H);cx.textAlign="center";cx.shadowColor="#2bffcf";cx.shadowBlur=18;cx.fillStyle="#fff";cx.font="800 24px "+F;try{cx.letterSpacing="4px"}catch(e){}cx.fillText("HOW TO PLAY",W/2,52);try{cx.letterSpacing="0px"}catch(e){}cx.shadowBlur=0;
-  const SEC=[["1  SHOP","Pull back anywhere and let go to sling your white puck. Hit a shop puck to buy it. Each shot costs 1 gold. When your gold runs out, the battle starts."],
-   ["2  BUILD YOUR TEAM","Same-colour pucks merge into one bigger puck (max size 4). Your team holds up to 7. Tap a puck in your team row to sell it for 1 gold, or drag it onto a same-colour puck to merge."],
-   ["3  SHOP TOOLS","Roll: new shop pucks. Freeze: keep one for next round. Del: remove a puck. Tier: unlock stronger pucks early. Point at any puck to see what it does."],
-   ["4  BATTLE","Your team charges toward your cursor or finger, so steer it. Pucks with less health die when they touch a stronger one. A storm starts after 25 seconds."],
-   ["5  THE RUN","Survive 12 rounds and beat the boss. Pick an upgrade every third round. Aim for its glowing weak spot."],
-   ["CANCEL A SHOT","Right click, or touch with a second finger, while you are pulling back."]];
-  let y=88;const maxW=W-56;cx.textAlign="left";
-  for(const[h,t]of SEC){cx.font="800 13px "+F;cx.fillStyle="#2bffcf";cx.fillText(h,28,y);y+=18;cx.font="500 12px "+F;cx.fillStyle="#d8e2ea";
-   const words=t.split(" ");let line="";for(const w of words){const tt=line?line+" "+w:w;if(cx.measureText(tt).width>maxW&&line){cx.fillText(line,28,y);y+=16;line=w}else line=tt}cx.fillText(line,28,y);y+=28}
-  cx.textAlign="center";cx.fillStyle="#ffd24a";cx.font="700 13px "+F;cx.fillText("tap anywhere to close",W/2,H-26)}
- cx.restore()}
-function loop(t){let dt=Math.min(0.05,(t-last)/1000);last=t;if(!window.__simRunning){tick(dt);draw(dt);drawHow();glFrame()}requestAnimationFrame(loop)}
+function loop(t){let dt=Math.min(0.05,(t-last)/1000);last=t;if(!window.__simRunning){tick(dt);draw(dt);glFrame()}requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
 
 // --- fast simulation for balance checks (#sim): a simple bot plays whole runs with no drawing
