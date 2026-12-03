@@ -60,8 +60,22 @@ export function drawControls() {
       cx.fillText(lab, bx + bw / 2, 34 + 17);
       bx += bw + g;
     }
+    // Fight: end the shop now (bottom right, near your puck); it lights up when the team is full
+    const full = teamCount() >= capNow(),
+      fw = 100,
+      fh = 32,
+      fx = W - 10 - fw,
+      fy = H - 46;
+    ui.shopBtns.push({ x: fx, y: fy, w: fw, h: fh, id: "fight" });
+    cx.fillStyle = full ? "#f0c860" : "rgba(255,255,255,.12)";
+    cx.beginPath();
+    cx.roundRect(fx, fy, fw, fh, 8);
+    cx.fill();
+    cx.fillStyle = full ? "#1b1828" : "#d8d4ea";
+    cx.font = "800 13px ui-monospace,Menlo,Consolas,monospace";
+    cx.fillText(full ? "Team full ▶" : "Fight ▶", fx + fw / 2, fy + 21);
     cx.textAlign = "left";
-  } // shop buttons: reroll and freeze
+  } // shop buttons: reroll, freeze, delete, tier up, fight
   ui.spdBtns = [];
   if (run.phase === "aim" || run.phase === "fight") {
     const vals = [

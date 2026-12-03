@@ -16,10 +16,9 @@ export function drawHud() {
   cx.font = "600 14px ui-monospace,Menlo,Consolas,monospace";
   cx.textAlign = "left";
   cx.fillText(
-    W < 700
-      ? "Drag anywhere to aim your white puck."
-      : "Hit a puck with your white puck to buy it. Same colours combine;" +
-          " one bought this shot takes its match free.",
+    matchMedia("(pointer: fine)").matches
+      ? "Drag to aim, or hold Space + arrow keys."
+      : "Drag anywhere to aim your white puck.",
     14,
     24,
   );
@@ -89,9 +88,9 @@ export function drawHud() {
     cx.fillStyle = "#fff";
     cx.font = "600 16px ui-monospace,Menlo,Consolas,monospace";
     cx.fillText(
-      W < 700
-        ? "Move your finger to steer. Your team releases itself."
-        : "Move your cursor to steer. Your team releases itself, one puck at a time.",
+      matchMedia("(pointer: fine)").matches
+        ? "Click or press Space to release."
+        : "Tap to release your team.",
       14,
       104,
     );

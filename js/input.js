@@ -14,7 +14,7 @@ import { juice } from "./state/juice.js";
 import { run } from "./state/run.js";
 import { ui } from "./state/ui.js";
 import { view } from "./state/view.js";
-import { endBenchDrag } from "./team.js";
+import { endBenchDrag, teamCount } from "./team.js";
 import { H, W, cv } from "./view.js";
 
 let grabPid = null;
@@ -52,8 +52,10 @@ export function shotVel(v) {
 }
 export function pullVec() {
   const o = anchor || ui.grab;
-  let dx = o.x - pt.x,
-    dy = o.y - pt.y;
+  // a shorter drag reaches full power: drag distance is scaled so dragFull px = maxPull
+  const k = maxPull() / Math.max(1, P.dragFull);
+  let dx = (o.x - pt.x) * k,
+    dy = (o.y - pt.y) * k;
   const L = Math.hypot(dx, dy),
     M = maxPull();
   if (L > M) {
@@ -128,14 +130,27 @@ export function initInput() {
         }
       }
     } // speed buttons
-    if (run.phase === "aim" || run.phase === "fight") {
+    if (run.phase === "aim") {
+      ui.aimPt = p;
+      fire({ dx: 0, dy: -1, L: 1, auto: true });
+      return;
+    } // battle aim: a click or tap releases the team toward that spot
+    if (run.phase === "fight") {
       ui.aimPt = p;
       return;
     } // battle: no sling, the team releases itself toward your cursor or finger
     if (run.phase !== "shop") return;
     for (const b of ui.shopBtns) {
       if (p.x >= b.x && p.x <= b.x + b.w && p.y >= b.y && p.y <= b.y + b.h) {
-        if (b.id === "reroll") reroll();
+        if (b.id === "fight") {
+          if (teamCount() < 1) {
+            play("no");
+            fl(b.x + b.w / 2, b.y - 8, "buy a puck first", "#ff8a8a");
+          } else {
+            run.forceBattle = true;
+            play("grab", 0.6);
+          }
+        } else if (b.id === "reroll") reroll();
         else if (b.id === "climb") climb();
         else if (b.id === "delete") {
           ui.deleteMode = !ui.deleteMode;
@@ -264,36 +279,101 @@ export function initInput() {
       return;
     }
     if (!ui.grab) return;
-    const v = pullVec();
-    ui.grab = null;
-    anchor = null;
-    cv.style.cursor = "grab";
-    if (v.L <= 6) return;
-    if (run.phase === "aim") {
-      fire(v);
-      return;
+    releaseShot();
+  });
+}
+
+// release the sling (mouse, touch or keyboard): fire in battle aim, or take a shop shot
+function releaseShot() {
+  const v = pullVec();
+  ui.grab = null;
+  anchor = null;
+  cv.style.cursor = "grab";
+  if (v.L <= 6) return;
+  if (run.phase === "aim") {
+    fire(v);
+    return;
+  }
+  const shotNow = run.up.thrifty && !run.freeUsed ? 0 : P.shotCost;
+  if (run.gold < shotNow) {
+    play("no");
+    fl(board.striker.x, board.striker.y - board.striker.r, "need " + shotNow + "g", "#ff8a8a");
+    run.forceBattle = true;
+    return;
+  } // can't afford a shot: the battle starts
+  if (run.up.thrifty && !run.freeUsed) {
+    run.freeUsed = true;
+    fl(board.striker.x, board.striker.y - board.striker.r - 10, "free shot", "#8fe06a");
+  }
+  run.gold -= shotNow;
+  if (shotNow)
+    fl(board.striker.x, board.striker.y - board.striker.r - 10, "-" + shotNow, "#f0c860");
+  {
+    const sv = shotVel(v);
+    board.striker.vx = sv.vx;
+    board.striker.vy = sv.vy;
+  }
+  run.shots++;
+  run.turn++;
+  play("fling", 0.3 + (0.7 * v.L) / P.maxPull);
+}
+
+// --- keyboard shots: hold Space to charge (the aim line grows), Left/Right to aim, let go to
+// shoot; Escape cancels. In the battle aim screen Space releases the team.
+const keys = { left: false, right: false, charging: false, ang: -Math.PI / 2, pow: 0 };
+
+function keyAim() {
+  const o = board.striker,
+    M = maxPull(),
+    k = M / Math.max(1, P.dragFull),
+    len = Math.max(8, keys.pow * M) / k;
+  anchor = { x: o.x, y: o.y };
+  pt = { x: o.x - Math.cos(keys.ang) * len, y: o.y - Math.sin(keys.ang) * len };
+}
+
+export function keyTick(dt) {
+  if (!keys.charging) return;
+  if (run.phase !== "shop" || ui.grab !== board.striker) {
+    keys.charging = false;
+    return;
+  }
+  keys.pow = Math.min(1, keys.pow + dt / 0.9);
+  keys.ang += ((keys.right ? 1 : 0) - (keys.left ? 1 : 0)) * 2.2 * dt;
+  keyAim();
+}
+
+export function initKeys() {
+  const typing = (e) => /input|textarea/i.test((e.target && e.target.tagName) || "");
+  addEventListener("keydown", (e) => {
+    if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (e.key === "ArrowLeft") keys.left = true;
+    else if (e.key === "ArrowRight") keys.right = true;
+    else if (e.key === "Escape" && keys.charging) {
+      keys.charging = false;
+      cancelShot();
+    } else if (e.key === " " || e.code === "Space") {
+      e.preventDefault();
+      if (e.repeat) return;
+      audioOn();
+      if (run.phase === "aim") {
+        fire({ dx: 0, dy: -1, L: 1, auto: true });
+        return;
+      }
+      if (run.phase !== "shop" || ui.grab || ui.benchDrag) return;
+      if (Math.hypot(board.striker.vx, board.striker.vy) > 4 || board.striker.back) return;
+      play("grab", 0.8);
+      ui.grab = board.striker;
+      keys.charging = true;
+      keys.pow = 0;
+      keyAim();
     }
-    const shotNow = run.up.thrifty && !run.freeUsed ? 0 : P.shotCost;
-    if (run.gold < shotNow) {
-      play("no");
-      fl(board.striker.x, board.striker.y - board.striker.r, "need " + shotNow + "g", "#ff8a8a");
-      run.forceBattle = true;
-      return;
-    } // can't afford a shot: the battle starts
-    if (run.up.thrifty && !run.freeUsed) {
-      run.freeUsed = true;
-      fl(board.striker.x, board.striker.y - board.striker.r - 10, "free shot", "#8fe06a");
+  });
+  addEventListener("keyup", (e) => {
+    if (e.key === "ArrowLeft") keys.left = false;
+    else if (e.key === "ArrowRight") keys.right = false;
+    else if ((e.key === " " || e.code === "Space") && keys.charging) {
+      keys.charging = false;
+      if (ui.grab === board.striker) releaseShot();
     }
-    run.gold -= shotNow;
-    if (shotNow)
-      fl(board.striker.x, board.striker.y - board.striker.r - 10, "-" + shotNow, "#f0c860");
-    {
-      const sv = shotVel(v);
-      board.striker.vx = sv.vx;
-      board.striker.vy = sv.vy;
-    }
-    run.shots++;
-    run.turn++;
-    play("fling", 0.3 + (0.7 * v.L) / P.maxPull);
   });
 }

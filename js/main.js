@@ -4,7 +4,7 @@ import { musTick } from "./audio.js";
 import { endBattle, fire, nextRound, restart, startBattle, toTitle } from "./battle.js";
 import { glFrame, initCrt } from "./crt.js";
 import { initDevHooks } from "./devhooks.js";
-import { initInput } from "./input.js";
+import { initInput, initKeys, keyTick } from "./input.js";
 import { initMute } from "./mute.js";
 import { allStill, step } from "./physics.js";
 import { draw } from "./render.js";
@@ -28,9 +28,12 @@ let last;
 export function tick(dt) {
   if (run.phase === "aim") {
     fight.aimT += dt;
-    if (fight.aimT >= P.aimDelay) fire({ dx: 0, dy: -1, L: 1, auto: true });
+    // players release with a click, tap or Space; test links (any #hash) release by themselves
+    if (fight.aimT >= P.aimDelay && location.hash.length > 1)
+      fire({ dx: 0, dy: -1, L: 1, auto: true });
   }
   musTick(dt);
+  keyTick(dt);
   if (fight.slowT > 0) fight.slowT -= dt;
   const spd = Math.max(
       (run.phase === "fight" ? P.battleSpeed : 1) * (fight.slowT > 0 ? 0.25 : 1),
@@ -110,6 +113,7 @@ initFeelPanel();
 initView();
 initPanelButtons();
 initInput();
+initKeys();
 initMute();
 
 fit();

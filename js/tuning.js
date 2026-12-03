@@ -16,6 +16,7 @@ export const S = [
   ["musicVol", "Music volume (0 = off)", 0, 1, 0.05, 0.3],
   ["shake", "Screen shake and hit freeze", 0, 1, 0.05, 0.6],
   ["maxPull", "Longest pull (px)", 40, 400, 10, 180],
+  ["dragFull", "Drag for full power (px)", 40, 400, 10, 110],
   ["friction", "Friction (slow-down)", 0, 3, 0.05, 0.5],
   ["wallBounce", "Wall bounce", 0, 1, 0.05, 0.75],
   ["puckBounce", "Puck-to-puck bounce", 0, 1, 0.05, 0.85],

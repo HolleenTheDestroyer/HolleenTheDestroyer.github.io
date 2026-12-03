@@ -8,6 +8,13 @@ import { ui } from "./state/ui.js";
 import { kindOf } from "./units.js";
 import { cx } from "./view.js";
 
+// enemies are all drawn red so your team stands out (a friend's note: hard to tell them apart);
+// their kind still shows by the icon
+const ENEMY_RED = "#ff2b2b";
+function pcol(k) {
+  return k.enemy ? ENEMY_RED : nc(k.col);
+}
+
 export function drawPucks(dt) {
   for (const q of board.pops) {
     q.t += dt;
@@ -26,7 +33,7 @@ export function drawPucks(dt) {
     if (vis <= 0.01) continue;
     {
       const R = Math.max(0.1, k.r * vis * (1 + k.hit * 0.12)),
-        col = k.striker ? "#eaf4ff" : nc(k.col),
+        col = k.striker ? "#eaf4ff" : pcol(k),
         sp = Math.hypot(k.vx || 0, k.vy || 0);
       k.tr = k.tr || [];
       if (sp > 90 && !k.pin) {
@@ -116,15 +123,15 @@ export function drawPucks(dt) {
       cx.fillText(lab, k.x, k.y + 6);
       const kd = kindOf(k);
       if (kd) {
-        icon(kd, k.x, k.y - k.r * vis * 0.46, Math.max(5, k.r * vis * 0.2), nc(k.col));
+        icon(kd, k.x, k.y - k.r * vis * 0.46, Math.max(5, k.r * vis * 0.2), pcol(k));
       }
       if (kd === "spinner") {
         cx.save();
         cx.translate(k.x, k.y);
         cx.rotate(k.spin || 0);
-        cx.strokeStyle = nc(k.col);
+        cx.strokeStyle = pcol(k);
         cx.lineWidth = 3;
-        cx.shadowColor = nc(k.col);
+        cx.shadowColor = pcol(k);
         cx.shadowBlur = 8;
         for (let i = 0; i < 3; i++) {
           cx.rotate(2.094);
@@ -138,7 +145,7 @@ export function drawPucks(dt) {
       if (kd === "gravity" && run.phase === "fight") {
         cx.save();
         cx.globalAlpha = 0.14;
-        cx.strokeStyle = nc(k.col);
+        cx.strokeStyle = pcol(k);
         cx.lineWidth = 2;
         cx.setLineDash([4, 7]);
         cx.beginPath();
