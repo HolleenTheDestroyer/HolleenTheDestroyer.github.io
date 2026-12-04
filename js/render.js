@@ -4,6 +4,7 @@ import { drawPhaseBanner, drawTierBanner } from "./banners.js";
 import { drawControls, drawTooltip } from "./controls.js";
 import { drawArrows, drawFx } from "./fx.js";
 import { drawHud, drawStorm, drawUpgradeList } from "./hud.js";
+import { drawPractice } from "./practice_ui.js";
 import { maxPull, pullVec, shotVel } from "./input.js";
 import { drawPucks } from "./pucksdraw.js";
 import { P } from "./save.js";
@@ -13,6 +14,7 @@ import { juice } from "./state/juice.js";
 import { run } from "./state/run.js";
 import { ui } from "./state/ui.js";
 import { view } from "./state/view.js";
+import { drawTutorial } from "./tutorial.js";
 import { H, LINE_H, W, cv, cx } from "./view.js";
 
 // --- path preview: your puck alone, with friction and walls
@@ -126,6 +128,8 @@ export function draw(dt) {
   drawTierBanner(dt);
   drawPhaseBanner(dt);
   drawFx(dt);
+  drawTutorial();
+  drawPractice();
   cx.textAlign = "left";
   cx.restore();
 }

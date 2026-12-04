@@ -2,9 +2,12 @@
 // with right click.
 import { audioOn, play } from "./audio.js";
 import { phaseBanner } from "./banners.js";
-import { fire, restart } from "./battle.js";
-import { HEROES, nc } from "./data.js";
+import { fire } from "./battle.js";
+import { beginPractice, practiceAuto } from "./practice.js";
+import { practiceRect, practiceTap } from "./practice_ui.js";
+import { nc } from "./data.js";
 import { fl } from "./fx.js";
+import { startRun } from "./newrun.js";
 import { P } from "./save.js";
 import { showNums } from "./settings.js";
 import { applyPerk, climb, reroll, shopPucks } from "./shop.js";
@@ -15,6 +18,7 @@ import { run } from "./state/run.js";
 import { ui } from "./state/ui.js";
 import { view } from "./state/view.js";
 import { endBenchDrag, teamCount } from "./team.js";
+import { howToRect, openTutorial, tutKey, tutOn, tutTap } from "./tutorial.js";
 import { H, W, cv } from "./view.js";
 
 let grabPid = null;
@@ -69,6 +73,11 @@ export function initInput() {
   cv.addEventListener("pointerdown", (e) => {
     ui.hoverPt = pos(e);
     audioOn();
+    if (practiceTap(pos(e))) return;
+    if (tutOn()) {
+      tutTap(pos(e));
+      return;
+    }
     if (e.button === 2) {
       cancelShot();
       return;
@@ -100,18 +109,18 @@ export function initInput() {
       return;
     } // tap to skip the result screen
     if (run.phase === "title") {
-      restart();
-      const hp = HEROES.slice();
-      run.offer = [];
-      while (run.offer.length < 3 && hp.length)
-        run.offer.push(hp.splice(Math.floor(Math.random() * hp.length), 1)[0]);
-      run.offerTitle = "CHOOSE YOUR HERO";
-      run.offerSub = "for this run";
-      run.shopSub = "Round 1/" + P.finalRound;
-      run.phase = "upgrade";
-      run.upT = 0;
-      juice.banner = "";
-      play("popIn", 1);
+      const hb = howToRect();
+      if (p.x >= hb.x && p.x <= hb.x + hb.w && p.y >= hb.y && p.y <= hb.y + hb.h) {
+        openTutorial();
+        return;
+      }
+      const pb = practiceRect();
+      if (p.x >= pb.x && p.x <= pb.x + pb.w && p.y >= pb.y && p.y <= pb.y + pb.h) {
+        beginPractice();
+        return;
+      }
+      if (practiceAuto()) beginPractice();
+      else startRun();
       return;
     }
     if (run.phase === "aim" || run.phase === "fight") {
@@ -346,6 +355,7 @@ export function initKeys() {
   const typing = (e) => /input|textarea/i.test((e.target && e.target.tagName) || "");
   addEventListener("keydown", (e) => {
     if (typing(e) || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (tutKey(e)) return;
     if (e.key === "ArrowLeft") keys.left = true;
     else if (e.key === "ArrowRight") keys.right = true;
     else if (e.key === "Escape" && keys.charging) {

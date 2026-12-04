@@ -153,9 +153,36 @@ export function reroll() {
     board.pops.push({ x: k.x, y: k.y, r: k.r, t: 0, col: k.col });
     board.pucks.splice(board.pucks.indexOf(k), 1);
   }
-  for (let i = 0; i < old.length; i++) spawnOne(undefined, i);
+  if (shopHook) shopHook(old.length);
+  else for (let i = 0; i < old.length; i++) spawnOne(undefined, i);
   play("swoosh", 0.6);
 } // reroll: refresh every shop puck that is not frozen
+
+// --- the scripted practice round puts fixed pucks in the shop; every other game is random
+let shopHook = null;
+export function setShopHook(fn) {
+  shopHook = fn;
+}
+export function fixedShopPuck(col, x, y, idx) {
+  const sc = KIND[COLS.indexOf(col)] === "titan" ? Math.SQRT2 : 1;
+  const k = {
+    x,
+    y: -70,
+    vx: 0,
+    vy: 0,
+    scale: sc,
+    r: P.size * sc,
+    col,
+    hit: 0,
+    owned: false,
+    bought: -1,
+    pin: true,
+    vis: 0,
+    ent: { t: -(0.3 + (idx || 0) * 0.13), dur: 0.4, ty: y, i: idx || 0 },
+  };
+  board.pucks.push(k);
+  return k;
+}
 
 // --- battle: starts when your gold can't buy anything left in the shop
 export function shopPucks() {

@@ -37,11 +37,12 @@ export function drawControls() {
   if (run.phase === "shop") {
     const bw = 66,
       bh = 26,
-      g = 5;
-    let bx = W - 10 - (bw * 4 + g * 3);
+      g = 5,
+      n = 4;
+    let bx = W - 10 - (bw * n + g * (n - 1));
     cx.font = "700 11px ui-monospace,Menlo,Consolas,monospace";
     cx.textAlign = "center";
-    for (const [id, lab, on] of [
+    const row = [
       ["reroll", "Roll " + P.rerollCost + "g", false],
       ["freeze", ui.freezeMode ? "Tap one" : "Freeze", ui.freezeMode],
       ["delete", ui.deleteMode ? "Tap one" : "Del " + P.deleteCost + "g", ui.deleteMode],
@@ -50,7 +51,8 @@ export function drawControls() {
         tiersOpen() >= 6 ? "Tier max" : "Tier " + climbCost() + "g",
         tiersOpen() < 6 && run.gold >= climbCost(),
       ],
-    ]) {
+    ];
+    for (const [id, lab, on] of row) {
       ui.shopBtns.push({ x: bx, y: 34, w: bw, h: bh, id });
       cx.fillStyle = on ? "#9fe8ff" : "rgba(255,255,255,.12)";
       cx.beginPath();

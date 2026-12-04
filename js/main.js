@@ -2,6 +2,7 @@
 // + CRT).
 import { musTick } from "./audio.js";
 import { endBattle, fire, nextRound, restart, startBattle, toTitle } from "./battle.js";
+import { initPractice, practiceTick } from "./practice.js";
 import { glFrame, initCrt } from "./crt.js";
 import { initDevHooks } from "./devhooks.js";
 import { initInput, initKeys, keyTick } from "./input.js";
@@ -34,6 +35,7 @@ export function tick(dt) {
   }
   musTick(dt);
   keyTick(dt);
+  practiceTick(dt);
   if (fight.slowT > 0) fight.slowT -= dt;
   const spd = Math.max(
       (run.phase === "fight" ? P.battleSpeed : 1) * (fight.slowT > 0 ? 0.25 : 1),
@@ -100,9 +102,22 @@ function loop(t) {
   let dt = Math.min(0.05, (t - last) / 1000);
   last = t;
   if (!window.__simRunning) {
-    tick(dt);
-    draw(dt);
-    glFrame();
+    // one bad frame must never stop the game: catch it, report it, keep the loop going
+    try {
+      tick(dt);
+    } catch (e) {
+      try {
+        if (window.onerror) window.onerror("tick: " + e.message, "", 0, 0, e);
+      } catch (er) {}
+    }
+    try {
+      draw(dt);
+      glFrame();
+    } catch (e) {
+      try {
+        if (window.onerror) window.onerror("draw: " + e.message, "", 0, 0, e);
+      } catch (er) {}
+    }
   }
   requestAnimationFrame(loop);
 }
@@ -115,6 +130,7 @@ initPanelButtons();
 initInput();
 initKeys();
 initMute();
+initPractice();
 
 fit();
 restart();

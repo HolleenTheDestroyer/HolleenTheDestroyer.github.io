@@ -2,6 +2,7 @@
 // warning.
 import { COLS, HEROES, ODDS, TIER_COL, UPS, nc } from "./data.js";
 import { icon } from "./icons.js";
+import { practiceOn } from "./practice.js";
 import { P } from "./save.js";
 import { tiersOpen } from "./shop.js";
 import { fight } from "./state/fight.js";
@@ -30,7 +31,14 @@ export function drawHud() {
   cx.fillStyle = "#f0c860";
   cx.font = "700 24px ui-monospace,Menlo,Consolas,monospace";
   cx.textAlign = "left";
-  cx.fillText("Gold " + run.gold + "   Round " + run.round + "/" + P.finalRound, 14, 78);
+  cx.fillText(
+    "Gold " +
+      run.gold +
+      "   " +
+      (practiceOn() ? "Practice" : "Round " + run.round + "/" + P.finalRound),
+    14,
+    78,
+  );
   if (run.phase === "shop") {
     const o = ODDS[tiersOpen() - 1],
       open = tiersOpen(),
