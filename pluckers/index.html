@@ -645,7 +645,7 @@ function update(dt){
  }
  data.set([0,1,0,0,0,0,0,0,0,0,0,0,1,.907,.598,petals.length],224);debris(dt);smallBloom(dt);
 }
-function fail(e){msg.hidden=false;msg.textContent='This flower can't draw in this browser. Try the newest Chrome or Safari.';console.warn(String(e))}
+function fail(e){msg.hidden=false;msg.textContent='This flower cannot draw in this browser. Try the newest Chrome or Safari.';console.warn(String(e))}
 async function start(){
  const adapter=await navigator.gpu?.requestAdapter();if(!adapter)throw Error('No WebGPU adapter');
  const dev=await adapter.requestDevice();dev.lost.then(i=>fail(i.message));dev.onuncapturederror=e=>fail(e.error.message);
