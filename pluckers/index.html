@@ -6,11 +6,9 @@ body{background:radial-gradient(ellipse at 45% 36%,#fffef7,#fff6eb 63%,#f9e6dc)}
 canvas{width:100vw;height:100dvh}#tray,#purse,#again,#dots,footer{display:none}
 #pails{position:fixed;right:max(10px,env(safe-area-inset-right));bottom:max(9px,env(safe-area-inset-bottom));display:flex;gap:clamp(3px,1.2vmin,10px);pointer-events:none;align-items:end}
 .pail{width:clamp(49px,15.8vmin,77px);aspect-ratio:.92;position:relative;filter:drop-shadow(0 4px 3px #86431b29);transition:transform .14s;transform-origin:50% 100%}
-.pail:before{content:'';position:absolute;inset:0 13% 31%;border:3px solid #c68c59;border-radius:50% 50% 34% 34%;box-shadow:inset 1px 1px 0 #ffdda7}
-.pail:after{content:'';position:absolute;inset:24% 2% 54%;border:3px solid var(--lip);border-radius:50%;background:linear-gradient(#87442c,#bf7251);box-shadow:inset 0 2px 3px #71361b77,0 2px 1px #64351c33}
-.pail div{position:absolute;inset:34% 6% 1%;border-radius:12% 12% 40% 40% / 15% 15% 22% 22%;clip-path:polygon(0 0,100% 0,89% 100%,11% 100%);background:linear-gradient(90deg,#77322938,transparent 23%,#fff5 38%,transparent 75%,#78352233),linear-gradient(var(--lip),var(--tin));box-shadow:inset 0 -5px 1px #73311324}
-.pail svg{position:absolute;top:39%;left:30%;width:40%;height:34%;z-index:1;stroke:none;filter:drop-shadow(0 1px .8px #722d272b)}
-.pail output{position:absolute;bottom:5%;left:50%;transform:translateX(-50%);font:bold clamp(12px,2.35vmin,16px)/1.1 system-ui;color:#603222;text-shadow:0 1px 1px #fff7}
+.pail div{position:absolute;inset:0;transform-origin:50% 90%}
+.pail svg{position:absolute;top:43%;left:30%;width:40%;height:31%;z-index:1;stroke:none;filter:drop-shadow(0 1px .8px #722d272b)}
+.pail output{position:absolute;bottom:7%;left:50%;transform:translateX(-50%);font:bold clamp(12px,2.35vmin,16px)/1.1 system-ui;color:#603222;text-shadow:0 1px 1px #fff7}
 .pail.hot{transform:scale(1.13) translateY(-6px);filter:drop-shadow(0 0 9px #ffc547)}.pail.full{opacity:.55}
 .worth{position:fixed;pointer-events:none;top:0;left:0;font:bold 12px system-ui;color:#79412e;background:#fff9e3;padding:1px 5px;border-radius:12px;box-shadow:0 1px 4px #76382042}
 #pails~.worth{z-index:3}body:has(aside:not([hidden])) #pails{display:none}
@@ -175,7 +173,7 @@ function cue(kind,i=0,power=0,speed=0,pan=0,retry=true){
 }
 const shader=`
 struct Part { pose:vec4f, drag:vec4f, flight:vec4f, color:vec4f }
-struct Scene { view:vec4f, motion:vec4f, mood:vec4f, gaze:vec4f, parts:array<Part,165> }
+struct Scene { view:vec4f, motion:vec4f, mood:vec4f, gaze:vec4f, parts:array<Part,181> }
 @group(0) @binding(0) var<uniform> s:Scene;
 struct V { @builtin(position) clip:vec4f, @location(0) world:vec3f, @location(1) norm:vec3f, @location(2) local:vec3f, @location(3) @interpolate(flat) id:u32 }
 fn rot(q:vec2f,a:f32)->vec2f{return mat2x2f(cos(a),sin(a),-sin(a),cos(a))*q;}
@@ -219,11 +217,32 @@ fn form(q:vec3f,k:u32)->vec3f {
  let a=normalize(cross(q,select(vec3f(1,0,0),vec3f(0,1,0),abs(q.x)>.8)))*.003;
  let b=cross(q,a);let p=form(q,k);
  let n=normalize(cross(form(normalize(q+a),k)-p,form(normalize(q+b),k)-p));
- return V(project(p),p,n,q,k);
+ var clip=project(p);
+ if(k>=14u && k<21u && s.parts[k].flight.w>1.5){clip.z*=.56;}
+ return V(clip,p,n,q,k);
+}
+fn tiltPail(q:vec3f,spin:f32)->vec3f {
+ let v=vec3f(q.x,rot(q.yz,.304));return vec3f(rot(v.xy,spin),v.z);
+}
+@vertex fn vessel(@location(0) q:vec3f,@location(1) normal:vec3f,@location(2) mat:f32,@builtin(instance_index) k:u32)->V {
+ let b=s.parts[k];let scale=vec3f(1.+.42*b.drag.x,1.-b.drag.x,1.);
+ let v=tiltPail(q*scale,b.pose.w);
+ let p=b.pose.xy+(v.xy+vec2f(0,-.017-.41*b.drag.x))*b.pose.z;
+ return V(vec4f(p*s.view.xy,.34-v.z*.14,1),v,tiltPail(normal/scale,b.pose.w),vec3f(q.xy,mat),k);
+}
+@vertex fn falling(@location(0) q:vec3f,@builtin(instance_index) k:u32)->V {
+ let b=s.parts[k];let a=b.pose.w;let n=vec3f(rot(q.xy,a),q.z);
+ let v=vec3f(rot(vec2f(q.x*(.303+.08*q.y),q.y*.405),a),q.z*.19)*b.pose.z;
+ let p=b.pose.xy+v.xy;
+ return V(vec4f(p*s.view.xy,.34-.14*(b.drag.x+.12*q.z),1),vec3f(v.xy,.5),n,q,k);
 }
 @vertex fn floorVS(@builtin(vertex_index) i:u32,@builtin(instance_index) k:u32)->V {
  let v=array(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1))[i];
  let part=s.parts[k];
+ if(k>=165u){
+  let pos=part.pose.xy+v*part.pose.z*.79;
+  return V(vec4f(pos*s.view.xy,.93,1),vec3f(0),vec3f(0),vec3f(v,0),k);
+ }
  if(k>=21u && k<117u){
   let size=part.pose.y*select(vec2f(.69,1.25),vec2f(2.1),part.pose.z>0.);
   let pos=part.drag.xy+rot(v*size,part.pose.x);
@@ -236,7 +255,13 @@ fn form(q:vec3f,k:u32)->vec3f {
  return V(vec4f(pos*s.view.xy,.95,1),center,vec3f(0),vec3f(v,lift),k);
 }
 @fragment fn floorFS(v:V)->@location(0) vec4f{
- let d=dot(v.local.xy,v.local.xy);if(v.id>=21u && v.id<117u){
+ let d=dot(v.local.xy,v.local.xy);
+ if(v.id>=165u){
+  let u=(v.local.xy-vec2f(.073,-.54))*vec2f(1.6,4.9);
+  let glow=s.parts[v.id].drag.y*(1.-smoothstep(.28,.83,d));
+  return vec4f(mix(vec3f(.49,.185,.113),vec3f(1.,.75,.09),glow),.34*exp(-2.7*dot(u,u))+.54*glow);
+ }
+ if(v.id>=21u && v.id<117u){
   let b=s.parts[v.id];let u=abs(v.local.xy);
   var alpha=1.-smoothstep(.62,1.,d);
   if(b.pose.z==1.){alpha=.56*exp(-3.6*d);}
@@ -275,7 +300,7 @@ fn paint(c:vec3f,q:vec2f)->vec3f{
 }
 fn rand(p:vec2f)->f32 {let h=fract(p.xyx*vec3f(.123,.177,.142));let j=h+dot(h,h.yzx+19.42);return fract((j.x+j.z)*j.y)-.5;}
 @fragment fn shade(v:V)->@location(0) vec4f {
- let part=s.parts[v.id];let hub=v.id==13u || (v.id>=117u && v.id%8u==4u);let q=v.local;let p=v.world;
+ let part=s.parts[v.id];let hub=v.id==13u || (v.id>=117u && v.id<165u && v.id%8u==4u);let q=v.local;let p=v.world;
  let seed=floor((q.xy+.21*q.z)*s.view.z*select(.34,.48,hub));let grit=vec3f(rand(seed),rand(seed+42.),rand(seed+17.));
  let n=normalize(v.norm+.021*grit);let look=normalize(vec3f(0,0,9.524)-p);
  let l=normalize(vec3f(-.57,.78,.86));let back=normalize(vec3f(.51,.8,-.53));let side=normalize(vec3f(1.,-.26,.21));
@@ -296,6 +321,18 @@ fn rand(p:vec2f)->f32 {let h=fract(p.xyx*vec3f(.123,.177,.142));let j=h+dot(h,h.
    oc+=.69*other.pose.y*exp(-5.3*max(0.,dist-.89))*(1.-smoothstep(.08,.268,p.z-other.pose.z))*(1.-step(.001,other.flight.w));
   }
   oc*=1.-smoothstep(.0,.15,part.flight.w);
+ }
+ if(v.id>=165u && v.id<169u){
+  var tint=part.color.rgb;
+  let lining=q.z>1.5 && q.z<2.5;
+  if(q.z>.5){tint=mix(tint,vec3f(1.,.971,.88),.46);}
+  if(q.z>2.5 && q.z<3.5){tint=vec3f(.94,.61,.327);}
+  if(lining){tint=part.color.rgb*vec3f(.66,.47,.48)*(.68+smoothstep(-.16,.21,q.y)*.43);}
+  let shadow=select(1.,1.-.29*exp(-22.*abs(.102-q.y)),q.z<.5);
+  var enamel=tint*(vec3f(.72,.54,.59)+vec3f(.44,.55,.48)*key+.14*fill+.12*bounce)*shadow;
+  enamel+=(.12*rim+.086*pow(gloss,7.)+.32*pow(gloss,63.)+.31*studio+.12*wax)*select(1.,.14,lining);
+  enamel+=part.drag.y*vec3f(.25,.18,.06)*(.4+rim);
+  return vec4f(mix(vec3f(.99,.89,.79),enamel+.021*grit.x,.48+.52*part.drag.z),1);
  }
  let base=part.color.rgb;
  var c=base*(vec3f(.771,.51,.57)+vec3f(.30,.58,.53)*key+.097*fill+.084*bounce);
@@ -392,10 +429,10 @@ const saveKey='blossom.garden.buckets',prices=[[5,16,37,78,150,275],[10,32,72,15
 const friends=[],bees=[],levels=[0,0,0,0],paid=[0,0,0,0];let solar=0;
 const capacity=()=>7+levels[0],stepTime=()=>TUNE.step*7/capacity();
 const pails=['lobe','worker','light','daisy'].map((id,i)=>{
- const el=document.createElement('div');el.className='pail';el.style.cssText=`--lip:${['#ffd1c7','#ffeab7','#fff2ae','#c8f4dd'][i]};--tin:${['#ed8f91','#ecac68','#ffc253','#81cdbb'][i]}`;
+ const el=document.createElement('div');el.className='pail';
  el.setAttribute('aria-label',['More petals','Bee','Sunlight','Tiny flower'][i]);
  const icon=i===0?'<g transform="rotate(32 20 20) translate(0 7) scale(1 1.35)" fill="#eb365f"><use href="#lobe"/></g>':`<use href="#${id}"/>`;
- el.innerHTML=`<div></div><svg viewBox="0 0 40 40">${icon}</svg><output></output>`;tray.append(el);return el;
+ el.innerHTML=`<div><svg viewBox="0 0 40 40">${icon}</svg><output></output></div>`;tray.append(el);return el;
 });
 const remaining=i=>(prices[i][levels[i]]||0)-paid[i];
 function refresh(){day.hidden=!levels[2];pails.forEach((e,i)=>{e.querySelector('output').textContent=remaining(i)||'✓';e.classList.toggle('full',!remaining(i))})}
@@ -428,11 +465,62 @@ function drag(l,pt){
  Object.assign(l,pt,{spin:0,rest:false,vx:0,vy:0});highlight(over(pt));
 }
 function grabNew(h,l,pt){held={id:h.id,leaf:l,when:h.when||0,last:pt,travel:0};l.x=pt.x;l.y=pt.y;l.spin=0;highlight(over(pt))}
+function makePail(){
+ const vertices=[],faces=[];
+ function grid(rows,cols,point){
+  const base=vertices.length/7;
+  for(let j=0;j<=rows;j++)for(let i=0;i<=cols;i++){
+   vertices.push(...point(j,i*2*PI/cols));
+   const k=base+j*(cols+1)+i;
+   if(j<rows&&i<cols)faces.push(k,k+1,k+cols+1,k+1,k+cols+2,k+cols+1);
+  }
+ }
+ const profile=[[0,-.418],[.28,-.418],[.321,-.415],[.34,-.403],[.35,-.38],[.352,-.35],[.416,.075],[.418,.106],[.44,.11],[.459,.126],[.466,.149],[.46,.174],[.444,.19],[.423,.196],[.401,.189],[.383,.17],[.38,.14],[.311,-.314],[.293,-.34],[.25,-.353],[0,-.353]];
+ grid(profile.length-1,56,(j,a)=>{
+  const [r,y]=profile[j],lo=profile[max(0,j-1)],hi=profile[min(profile.length-1,j+1)];
+  const angle=q=>Math.atan2(q[1]-y,q[0]-r),t=angle(hi),n=j===0?0:j===profile.length-1?PI:t+arc(angle(lo)+PI-t)/2;
+  return [r*cos(a),y,r*sin(a),sin(n)*cos(a),-cos(n),sin(n)*sin(a),j>=16?2:j>=8?1:0];
+ });
+ grid(48,12,(j,a)=>{
+  const t=j*PI/48,r=j>=18&&j<=30?.044:.026;
+  const x=cos(t)*cos(a),y=sin(t)*cos(a),z=sin(a);
+  return [.437*cos(t)+r*x,.027+.453*sin(t)+r*y,-.064*sin(t)+r*z,x,y,z,r>.03?4:3];
+ });
+ for(const side of [-1,1])grid(10,16,(j,a)=>{
+  const t=j*PI/10,x=sin(t)*cos(a),y=cos(t),z=sin(t)*sin(a);
+  return [side*.425+.066*x,.027+.069*y,.009+.069*z,x,y,z,3];
+ });
+ return [new Float32Array(vertices),new Uint16Array(faces)];
+}
+const glaze=[[1,.485,.56],[1,.685,.31],[1,.83,.185],[.34,.865,.714]];
+const landings=[];
+function catchPetal(i,l,pt){
+ const r=pails[i].getBoundingClientRect();
+ landings.push({i,age:0,x:(innerWidth/2+pt.x*unit()-r.x-r.width/2)/r.width,y:(r.y+r.height/2-innerHeight/2+pt.y*unit())/r.width,col:l.col,angle:l.a});
+ if(landings.length>12)landings.shift();
+}
+function updatePails(dt){
+ for(let j=landings.length-1;j>=0;j--){const d=landings[j];d.age+=dt;if(d.age>.85)landings.splice(j,1)}
+ for(let i=0;i<4;i++){
+  const el=pails[i],r=el.getBoundingClientRect(),hot=el.classList.contains('hot');
+  let kick=0,roll=0;
+  for(const d of landings)if(d.i===i){const t=max(0,d.age-.33);kick+=.16*sin(23*t)*exp(-7*t);roll+=.112*sin(29*t)*exp(-6*t)}
+  const x=(r.x+r.width/2-innerWidth/2)/unit(),y=(innerHeight/2-r.y-r.height/2)/unit(),w=r.width/unit();
+  data.set([x,y,w,roll,kick,hot?1:0,remaining(i)?1:0,0,0,0,0,0,...glaze[i],1],16*(166+i));
+  if(kick||el.firstChild.style.transform)el.firstChild.style.transform=kick?`rotate(${-roll}rad) scale(${1+.42*kick},${1-kick})`:'';
+ }
+ landings.forEach((d,j)=>{
+  const t=min(1,d.age/.5),u=min(1,t*2),v=max(0,2*t-1),p=16*(166+d.i);
+  const x=data[p],y=data[p+1],w=data[p+2];
+  const dx=d.x*(1-u)**2+.042*sin(PI*t),dy=d.y*(1-u)**2+.61*(1-(1-u)**2)-.89*v*v;
+  data.set([x+dx*w,y+dy*w,w*(.86-.22*t),d.angle*(1-u)+t*4.8, .72*(1-u*u)+.18*(1-v),t,0,0,0,0,0,0,...d.col,1],16*(170+j));
+ });
+}
 function release(l,pt){
  drag(l,pt);const i=over(pt);highlight(-1);
  if(i>=0){
   const amount=min(remaining(i),l.value);paid[i]+=amount;l.value-=amount;
-  pails[i].animate([{scale:'1.14'},{scale:'1'}],{duration:240});burst(pt.x,pt.y,10,l.col,.57);
+  catchPetal(i,l,pt);burst(pt.x,pt.y,10,l.col,.57);
   if(!l.value)removeLeaf(l);
   if(!remaining(i)){paid[i]=0;buy(i)}else cue('ui',i);
  }
@@ -600,7 +688,7 @@ cv.onpointerup=e=>{
 function cancel(){highlight(-1);if(held?.leaf){held.leaf.y=max(floorY(),held.leaf.y);held.leaf.vx=held.leaf.vy=0}if(held?.mini)held.mini.p.t=0;releaseFan(held);if(held?.p)held.p.x=held.p.y=held.p.t=0;held=null;hover=-1}
 cv.onpointercancel=cv.onlostpointercapture=e=>{if(held?.id===e.pointerId)cancel()};
 window.onblur=cancel;cv.onpointerleave=()=>{hover=-1;gx=gy=0};cv.oncontextmenu=e=>e.preventDefault();
-const data=new Float32Array(16*166);
+const data=new Float32Array(16*182);
 function debris(dt){
  const edge=cv.clientWidth/unit()/2-.24,floor=floorY();
  data.fill(0,240);
@@ -643,7 +731,7 @@ function update(dt){
  arrange(p,held,dt);
  data.set([p.a+p.offset+sway+wob,p.size,p.stack+p.lift+.016*sin(time*2.1+p.i),p.press,p.x,p.y,p.t,p.at,0,0,0,0,...palette[round],1],16*(1+p.i));
  }
- data.set([0,1,0,0,0,0,0,0,0,0,0,0,1,.907,.598,petals.length],224);debris(dt);smallBloom(dt);
+ data.set([0,1,0,0,0,0,0,0,0,0,0,0,1,.907,.598,petals.length],224);debris(dt);smallBloom(dt);updatePails(dt);
 }
 function fail(e){msg.hidden=false;msg.textContent='This flower cannot draw in this browser. Try the newest Chrome or Safari.';console.warn(String(e))}
 async function start(){
@@ -661,8 +749,9 @@ async function start(){
  const group=dev.createBindGroupLayout({entries:[{binding:0,visibility:3,buffer:{type:'uniform'}}]});
  const bind=dev.createBindGroup({layout:group,entries:[{binding:0,resource:{buffer:ub}}]});
  const layout=dev.createPipelineLayout({bindGroupLayouts:[group]});
- function pipe(floor){return dev.createRenderPipelineAsync({layout,vertex:{module:mod,entryPoint:floor?'floorVS':'mesh',buffers:floor?[]:[{arrayStride:12,attributes:[{shaderLocation:0,offset:0,format:'float32x3'}]}]},fragment:{module:mod,entryPoint:floor?'floorFS':'shade',targets:[{format,blend:floor?{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}:undefined}]},depthStencil:{format:'depth24plus',depthWriteEnabled:!floor,depthCompare:'less'},multisample:{count:4}})}
- const [shadow,solid]=await Promise.all([pipe(true),pipe(false)]);
+ function pipe(floor,entry='mesh'){return dev.createRenderPipelineAsync({layout,vertex:{module:mod,entryPoint:floor?'floorVS':entry,buffers:floor?[]:entry==='vessel'?[{arrayStride:28,attributes:[{shaderLocation:0,offset:0,format:'float32x3'},{shaderLocation:1,offset:12,format:'float32x3'},{shaderLocation:2,offset:24,format:'float32'}]}]:[{arrayStride:12,attributes:[{shaderLocation:0,offset:0,format:'float32x3'}]}]},fragment:{module:mod,entryPoint:floor?'floorFS':'shade',targets:[{format,blend:floor?{color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}}:undefined}]},depthStencil:{format:'depth24plus',depthWriteEnabled:!floor,depthCompare:'less'},multisample:{count:4}})}
+ const [shadow,solid,vessel,fall]=await Promise.all([pipe(true),pipe(false),pipe(false,'vessel'),pipe(false,'falling')]);
+ const [shell,triangles]=makePail(),pv=buffer(shell,GPUBufferUsage.VERTEX),pi=buffer(triangles,GPUBufferUsage.INDEX);
  let depth,color,last;
  function frame(now){
  const scale=min(devicePixelRatio,2,700/min(innerWidth,innerHeight)),w=max(1,Math.round(cv.clientWidth*scale)),h=max(1,Math.round(cv.clientHeight*scale));
@@ -672,8 +761,10 @@ async function start(){
  const pass=cmd.beginRenderPass({colorAttachments:[{view:color.createView(),resolveTarget:ctx.getCurrentTexture().createView(),loadOp:'clear',clearValue:[0,0,0,0],storeOp:'discard'}],depthStencilAttachment:{view:depth.createView(),depthClearValue:1,depthLoadOp:'clear',depthStoreOp:'discard'}});
  pass.setBindGroup(0,bind);pass.setPipeline(shadow);for(let k=0;k<14+loose.length;k++)if(data[17+k*16]>.01)pass.draw(6,1,0,k);
  if(friends.length)pass.draw(6,8*friends.length,0,117);
- pass.setPipeline(solid);pass.setVertexBuffer(0,vb);pass.setIndexBuffer(ib,'uint16');for(let k=0;k<14+loose.length;k++)if(data[17+k*16]>.01)pass.drawIndexed(indices.length,1,0,0,k);
+ pass.draw(6,4,0,165);pass.setPipeline(solid);pass.setVertexBuffer(0,vb);pass.setIndexBuffer(ib,'uint16');for(let k=0;k<14+loose.length;k++)if(data[17+k*16]>.01)pass.drawIndexed(indices.length,1,0,0,k);
  if(friends.length)pass.drawIndexed(indices.length,8*friends.length,0,0,117);
+ for(let j=0;j<landings.length;j++)if(landings[j].age<.5){pass.setPipeline(fall);pass.drawIndexed(indices.length,1,0,0,169+j)}
+ pass.setPipeline(vessel);pass.setVertexBuffer(0,pv);pass.setIndexBuffer(pi,'uint16');pass.drawIndexed(triangles.length,4,0,0,165);
  if(bits.length){pass.setPipeline(shadow);pass.draw(6,bits.length,0,21)}pass.end();dev.queue.submit([cmd.finish()]);requestAnimationFrame(frame);
  }
  msg.hidden=true;requestAnimationFrame(frame);audio.scheduleBackgroundDecode();
